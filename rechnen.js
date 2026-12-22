@@ -264,6 +264,12 @@ export function planFuerZiel(L, bis, b) {
   const ab = mPlus(monat(), 1), nach = mPlus(bis, 1), danach = stufe(L, nach);
   return (L || []).filter((x) => x.ab < ab || x.ab > nach).concat({ ab, b }, { ab: nach, b: danach }).sort((x, y) => x.ab.localeCompare(y.ab));
 }
+/* Angaben für die Steuerberechnung, soweit die App sie schon kennt. Die Säule 3a ist vom Vermögen ausgenommen. */
+export function steuerBasis(S, K, t) {
+  let lohn = 0; for (let i = 1; i <= 12; i++) lohn += stufe(S.lohn, t.j + "-" + p2(i));
+  const verm = S.konten.filter((a) => a.art !== "s3a").reduce((s, a) => s + Math.max(0, kontoWert(a, K)), 0), a3 = plan3a(S, String(t.j));
+  return { lohn: rund(lohn), eink: t.eink === null ? rund(lohn) : t.eink, konten: rund(verm), verm: Math.max(0, rund(verm + t.verm)), a3: Math.min(a3.s, a3.max || 0) };
+}
 /* Steuerrücklage: Was müsste heute auf der Seite liegen? Bezahlte Steuern des Jahres werden abgezogen. */
 export function ruecklage(S, T) {
   const t = S.steuer, j = String(t.j), m = monat(), n = m.slice(0, 4) < j ? 0 : m.slice(0, 4) > j ? 12 : +m.slice(5), sub = subsVon(S);
@@ -302,7 +308,8 @@ export function pruefen(R) {
   S.lohn = stufen(R.lohn); S.kat = num(R.kat, 0, 99); S.start = dat(R.start) || "2026-11-01"; S.v16 = R.v16 ? 1 : 0;
   S.einmal = liste(R.einmal, 60).map((e) => { e = e || {}; return { id: idr(e.id) || "e" + Math.random().toString(36).slice(2, 9), m: mon(e.m), n: txt(e.n, 60), b: num(e.b, 0), von: idr(e.von), nach: idr(e.nach) }; }).filter((e) => e.m && (e.von || e.nach));
   S.ziele = liste(R.ziele, 20).map((z) => { z = z || {}; return { id: idr(z.id) || "z" + Math.random().toString(36).slice(2, 9), n: txt(z.n, 50) || "Ziel", konto: idr(z.konto), b: num(z.b, 0), bis: mon(z.bis) }; });
-  S.steuer = { b: num(R.steuer && R.steuer.b, 0, 1e7), j: Math.round(num(R.steuer && R.steuer.j, 0, 2100)) || +monat().slice(0, 4) };
+  const st = R.steuer && typeof R.steuer === "object" ? R.steuer : {}, frei0 = (x) => (x === null || x === undefined ? null : num(x, 0, 1e8));
+  S.steuer = { b: num(st.b, 0, 1e7), j: Math.round(num(st.j, 0, 2100)) || +monat().slice(0, 4), auto: st.auto ? 1 : 0, ort: Math.round(num(st.ort, 0, 9999)), konf: ["roman", "protestant", "christ"].includes(st.konf) ? st.konf : "other", ziv: st.ziv === "m" ? "m" : "s", eink: frei0(st.eink), eink2: num(st.eink2, 0, 1e8), verm: num(st.verm), fahrt: num(st.fahrt, 0, 1e6), essen: num(st.essen, 0, 1e6), abz: num(st.abz, 0, 1e8) };
   S.max3a = { max: num(R.max3a && R.max3a.max, 0), neben: num(R.max3a && R.max3a.neben, 0) };
   S.annahmen = { r: num(R.annahmen && R.annahmen.r, 0, 15) || 5, jahre: num(R.annahmen && R.annahmen.jahre, 1, 45) || 10, teuerung: num(R.annahmen && R.annahmen.teuerung, 0, 10) };
   S.regeln = {}; if (R.regeln && typeof R.regeln === "object") Object.keys(R.regeln).slice(0, 1500).forEach((k) => { const c = idr(R.regeln[k]); if (c && k.length <= 60 && k !== "__proto__") S.regeln[k] = c; });
