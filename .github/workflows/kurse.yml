@@ -1,0 +1,27 @@
+# Holt einmal täglich die Kurse und speichert sie in kurse.json.
+name: Kurse
+on:
+  schedule:
+    - cron: "43 17 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency: kurse
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Auf eine feste Fassung festgelegt, damit niemand unbemerkt anderen Code unterschieben kann.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node kurse.mjs
+      - name: Speichern
+        run: |
+          git config user.name "Kursautomat"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kurse.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Kurse aktualisiert"
+          git pull --rebase
+          git push
