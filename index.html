@@ -1,62 +1,51 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de-CH">
 <head>
 <meta charset="utf-8">
+<!-- Sicherheitsregeln: nur eigener Code, Verbindungen nur zu Firebase und zur Kursdatei. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Finanzplaner</title>
-
-<!-- App-Installation -->
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0b4f9a">
+<meta name="theme-color" content="#10243e">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-
-<!-- Schriften und Design -->
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
+<div id="band" role="alert" hidden></div>
+<div id="laden" class="mitte"><p>Finanzplaner wird geladen</p></div>
 
-<!-- Anmeldung -->
-<div id="login" class="hide">
-  <h1>Finanzplaner</h1>
-  <div class="card" style="margin-top:14px">
-    <h2>Anmelden oder registrieren</h2>
-    <p class="s">Mit deinem Konto sind deine Daten auf Handy und Laptop gleich.</p>
-    <label for="em">E-Mail</label>
-    <input id="em" type="email" autocomplete="email">
-    <label for="pw">Passwort (zum Registrieren mind. 10 Zeichen)</label>
-    <input id="pw" type="password" autocomplete="current-password">
-    <div class="two">
-      <button class="btn" onclick="signIn()">Anmelden</button>
-      <button class="btn ghost" onclick="signUp()">Registrieren</button>
-    </div>
-    <button class="lk" onclick="reset()">Passwort vergessen?</button>
-    <div class="err" id="lerr"></div>
-    <div class="ok2" id="lok"></div>
-  </div>
-</div>
-
-<!-- App -->
-<div id="app" class="hide">
-  <header>
+<main id="login" class="mitte" hidden>
+  <form id="formular">
     <h1>Finanzplaner</h1>
-    
-  </header>
-  <div id="bn" class="hide"></div>
-  <div id="v"></div>
-</div>
-
+    <label class="feld"><span>E-Mail</span><input id="mail" type="email" autocomplete="username" required></label>
+    <label class="feld"><span>Passwort</span><input id="pw" type="password" autocomplete="current-password" required></label>
+    <p id="meldung" role="alert"></p>
+    <button id="anmelden" class="k" type="submit">Anmelden</button>
+    <button id="vergessen" class="k leise" type="button">Passwort vergessen</button>
+  </form>
 </main>
-<nav id="nv" class="hide"></nav>
 
-<!-- Firebase -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<main id="start" class="mitte" hidden>
+  <div>
+    <h1>Willkommen</h1>
+    <p>Lade dein Finanzprofil. Danach sind Konten, Budgets, Portfolio und Sparplan eingerichtet.</p>
+    <div id="profil"></div>
+    <button id="leer" class="k leise" type="button">Ohne Profil starten</button>
+    <button id="raus" class="k leise" type="button">Abmelden</button>
+  </div>
+</main>
 
-<!-- Funktionen -->
-<script src="app.js"></script>
+<div id="app" hidden>
+  <nav id="nav" aria-label="Bereiche"></nav>
+  <main>
+    <div id="inhalt"></div>
+  </main>
+</div>
+<div id="hinweis" role="status"></div>
+<script type="module" src="app.js"></script>
 </body>
 </html>

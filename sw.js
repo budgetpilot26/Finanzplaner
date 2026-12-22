@@ -1,38 +1,19 @@
-// Service Worker: macht die App installierbar und startet sie auch ohne Internet.
-// Strategie: erst Netzwerk (damit Änderungen sofort ankommen), sonst gespeicherte Kopie.
-var CACHE = "finanzplaner-v14";
-var SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
-var HOSTS = ["www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"];
-
-self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }));
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", function (e) {
-  e.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
-    })
-  );
-  self.clients.claim();
-});
-
-self.addEventListener("fetch", function (e) {
-  var req = e.request;
-  if (req.method !== "GET") return;
-  var url = new URL(req.url);
-  // Nur eigene Dateien, Firebase-Skripte und Schriften zwischenspeichern, keine Datenbank-Anfragen.
-  if (url.origin !== self.location.origin && HOSTS.indexOf(url.hostname) < 0) return;
-  e.respondWith(
-    fetch(req)
-      .then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        return res;
-      })
-      .catch(function () {
-        return caches.match(req).then(function (hit) { return hit || caches.match("index.html"); });
-      })
-  );
+/* Macht die App installierbar, startet sie ohne Internet und nimmt geteilte CSV-Dateien an. */
+const V = "finanzplaner-15", DATEIEN = ["./", "index.html", "style.css", "app.js", "rechnen.js", "regeln.js", "firebase.js", "schrift.woff2", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(DATEIEN.map((u) => new Request(u, { cache: "reload" }))))); self.skipWaiting(); });
+self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== V && x !== "fp-geteilt").map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
+async function geteilt(req) {
+  try {
+    const L = (await req.formData()).getAll("dateien").filter((f) => f && f.size && f.size < 5e6).slice(0, 10);
+    await caches.delete("fp-geteilt"); const c = await caches.open("fp-geteilt");
+    await Promise.all(L.map((f, i) => c.put("geteilt-" + i, new Response(f, { headers: { "x-name": encodeURIComponent(f.name || "Auszug.csv") } }))));
+  } catch (e) { /* App zeigt dann nichts an */ }
+  return Response.redirect("./?geteilt=1", 303);
+}
+self.addEventListener("fetch", (e) => {
+  const u = new URL(e.request.url); if (u.origin !== location.origin) return;
+  if (e.request.method === "POST" && u.pathname.endsWith("/teilen")) { e.respondWith(geteilt(e.request)); return; }
+  if (e.request.method !== "GET" || u.pathname.endsWith("/kurse.json")) return;
+  /* Zuerst das Netz, damit neue Versionen sofort ankommen. Ohne Netz die gespeicherte Kopie. */
+  e.respondWith(fetch(e.request).then((r) => { if (r.ok && !u.search) { const k = r.clone(); caches.open(V).then((c) => c.put(e.request, k)); } return r; }).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || (e.request.mode === "navigate" ? caches.match("index.html") : Response.error())));
 });
