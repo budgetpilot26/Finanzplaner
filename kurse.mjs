@@ -13,13 +13,13 @@ const LISTE = {
   nasdaq: { sym: ["CNDX.SW", "CNDX.L"] },
   smim:   { sym: ["CSSMIM.SW"], cur: "CHF" },
   gold:   { sym: ["ZGLD.SW"], cur: "CHF" },
-  eth:    { sym: ["ETH-CHF"], krypto: true },
+  eth:    { sym: ["ETH-CHF", "ETH-USD"], krypto: true, ersatz: "ethereum" },
   usa:    { sym: ["CSUS.SW"] },
   welt:   { sym: ["SWDA.SW", "IWDA.L"] },
   weltsc: { sym: ["WSML.SW", "WSML.L", "IUSN.DE"] },
   em:     { sym: ["EIMI.SW", "EIMI.L"] },
   smi:    { sym: ["CSSMI.SW"] },
-  btc:    { sym: ["BTC-CHF"], krypto: true }
+  btc:    { sym: ["BTC-CHF"], krypto: true, ersatz: "bitcoin" }
 };
 const DATEI = "kurse.json", SYM = /^[A-Z0-9.=^-]{1,15}$/, warten = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,8 +47,8 @@ async function reihe(sym) {
   if (cur === "GBp") { cur = "GBP"; Object.keys(h).forEach((k) => { h[k] /= 100; }); }
   return Object.keys(h).length ? { cur, h } : null;
 }
-async function bitcoinErsatz() {
-  const r = await holen("https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=chf&days=365&interval=daily"), h = {};
+async function kryptoErsatz(name) {
+  const r = await holen("https://api.coingecko.com/api/v3/coins/" + name + "/market_chart?vs_currency=chf&days=365&interval=daily"), h = {};
   if (!r || !Array.isArray(r.prices)) return null;
   r.prices.forEach(([t, p]) => { if (p > 0) h[new Date(t).toISOString().slice(0, 10)] = p; });
   return Object.keys(h).length ? { cur: "CHF", h } : null;
@@ -114,7 +114,7 @@ for (const [k, d] of Object.entries(LISTE)) {
     const h = await inFranken(x);
     if (h && glaubhaft(h, vor, d.krypto)) { gut = h; sym = s; break; }
   }
-  if (!gut && k === "btc") { const h = await bitcoinErsatz(); if (h && glaubhaft(h.h, vor, true)) { gut = h.h; sym = vor ? vor.sym : d.sym[0]; } }
+  if (!gut && d.ersatz) { const h = await kryptoErsatz(d.ersatz); if (h && glaubhaft(h.h, vor, true)) { gut = h.h; sym = vor ? vor.sym : d.sym[0]; } }
   if (!gut) { fehler.push(k); if (vor) neu.inst[k] = vor; continue; }
   const alle = {}; const ab = Object.keys(gut).sort()[0];
   // Alte Werte nur für die Zeit vor der neuen Reihe behalten, sonst blieben früher gespeicherte Fehler stehen.
