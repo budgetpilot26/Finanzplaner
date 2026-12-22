@@ -1,5 +1,5 @@
 /* REGELN: liest die CSV-Dateien der Bank und ordnet Buchungen zu. Alles passiert im Browser, nichts wird hochgeladen. */
-import { p2 } from "./rechnen.js";
+import { p2, ELTERN } from "./rechnen.js";
 
 /* Umlaute und Akzente vereinheitlichen, damit «Bäckerei» und «BAECKEREI» gleich sind. */
 export const falten = (t) => String(t).toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -9,22 +9,39 @@ export const REGELN = [
   ["umb", /uebertrag|umbuchung|eigenes konto|sparkonto|steuerkonto|gemeinschaftskonto|yuh ?& ?me|kreditkarten?(abrechnung|rechnung|zahlung)|viseca|swisscard|corner ?card|top ?card|cembra|ihre (ein)?zahlung|zahlung dankend|viac|finpension|frankly|saeule 3|\b3a\b|terzo vorsorge|wir bank vorsorge|saxo|swissquote|relai|swiss ?life/],
   ["steuer", /steuerverwaltung|steueramt|gemeindesteuer|staatssteuer|bundessteuer|kantonale steuer|steuerrechnung/],
   ["miete", /mietzins|\bmiete\b|liegenschaft|immobilien|hausverwaltung|wohnungsverwaltung|kostgeld/],
-  ["neben", /serafe|\b(ebl|iwb|ewz|bkw|ewb|primeo|elektra)\b|stromrechnung|nebenkosten|\binternet\b|init7|quickline|teleclub|improware/],
+  ["inet", /\binternet\b|init7|quickline|teleclub|improware|blue tv|zattoo|\btv abo/],
+  ["neben", /serafe|\b(ebl|iwb|ewz|bkw|ewb|primeo|elektra)\b|stromrechnung|nebenkosten/],
   ["kk", /krankenkasse|krankenvers|helsana|\bcss\b|sanitas|swica|concordia|visana|groupe mutuel|assura|\bkpt\b|sympany|atupri|\boekk\b|egk\b/],
   ["hund", /fressnapf|qualipet|tierarzt|tierklinik|kleintier|meiko|zooplus|hundeschule|hundesteuer|petfriends/],
   ["arzt", /apotheke|pharmacie|amavita|sunstore|topwell|coop vitality|zahnarzt|zahnaerzt|dentist|arztpraxis|\barzt\b|\bdr\.? med\b|spital|klinik|physio|fielmann|visilab|mcoptic|optiker/],
   ["tank", /tankstelle|\bshell\b|\bbp\b|\bavia\b|agrola|migrol\b|socar|\besso\b|tamoil|ruedi ruessel|benzin|\beni\b|\bjet\b|ladestation|move mobility/],
-  ["autofix", /garage|\bamag\b|\bpneu|strassenverkehr|motorfahrzeug|\bmfk\b|parkhaus|parking|parkingpay|easypark|\bpark\b.*(ag|sa)|vignette|autowasch|car ?wash|emil frey|\btcs\b/],
+  ["park", /parkhaus|parking|parkingpay|easypark|parkuhr|\bpark\b.*(ag|sa)/],
+  ["autoab", /strassenverkehr|motorfahrzeug|autosteuer|autoversicherung|\bmfk\b|vignette/],
+  ["autofix", /garage|\bamag\b|\bpneu|autowasch|car ?wash|emil frey|\btcs\b/],
   ["vers", /versicherung|\baxa\b|mobiliar|allianz|baloise|\bbasler\b|helvetia|generali|vaudoise|zurich vers|\bsmile\b|rechtsschutz|haftpflicht|hausrat/],
-  ["handy", /swisscom|sunrise|\bsalt\b|\bwingo\b|yallo|digitec connect|galaxus mobile|aldi suisse mobile|lebara|netflix|disney|spotify|deezer|apple\.com|itunes|icloud|google (play|one|storage)|youtube|prime video|amazon prime|dazn|adobe|microsoft|dropbox|openai|chatgpt|anthropic|claude\.ai|github|patreon|audible/],
+  ["stream", /netflix|disney|spotify|deezer|youtube|prime video|amazon prime|dazn|audible|patreon|twitch|apple (music|tv)|sky ?show|paramount/],
+  ["soft", /apple\.com|itunes|icloud|google (play|one|storage)|adobe|microsoft|dropbox|openai|chatgpt|anthropic|claude\.ai|github|notion|canva/],
+  ["handy", /swisscom|sunrise|\bsalt\b|\bwingo\b|yallo|digitec connect|galaxus mobile|aldi suisse mobile|lebara/],
   ["oev", /\bsbb\b|\bcff\b|\bbls\b|\bbvb\b|\bblt\b|\bzvv\b|\btnw\b|postauto|fairtiq|halbtax|\bga travelcard|mobility|\btaxi\b|\buber\b(?! ?eats)|\btier\b mobility|\blime\b|pubibike|publibike/],
-  ["resto", /restaurant|\bresto\b|pizz|burger|mc ?donald|kebab|\bdoener|sushi|starbucks|\bcafe\b|\bbar\b|take ?away|uber ?eats|just ?eat|eat\.ch|smood|domino|subway|bistro|brasserie|imbiss|gasthof|gasthaus|wirtshaus|kaffee|kfc|holy cow|five guys|kantine|mensa|\bsv \(?schweiz|eldora|compass group|vapiano|tibits|trattoria|osteria|ristorante|\bpub\b/],
-  ["essen", /migros|\bcoop\b|denner|\baldi\b|\blidl\b|\bvolg\b|\bspar\b|\blandi\b|baeckerei|backerei|konditorei|metzgerei|kaeserei|hofladen|too good to go|migrolino|pronto|k ?kiosk|\bkiosk\b|\bavec\b|brezelkoenig|manor food|alnatura|\bdm drogerie|drogerie|mueller ag|sutter begg|bio partner/],
+  ["take", /burger king|mc ?donald|kebab|\bdoener|take ?away|uber ?eats|just ?eat|eat\.ch|smood|domino|subway|imbiss|\bkfc\b|holy cow|five guys|kantine|mensa|\bsv \(?schweiz|eldora|compass group|starbucks|dean ?& ?david/],
+  ["ausgang", /\bbar\b|\bpub\b|nachtclub|night ?club|diskothek|disco\b|lounge|brauerei/],
+  ["resto", /restaurant|\bresto\b|pizz|burger|sushi|\bcafe\b|bistro|brasserie|gasthof|gasthaus|wirtshaus|kaffee|vapiano|tibits|trattoria|osteria|ristorante/],
+  ["drog", /\bdm drogerie|drogerie|mueller ag|import parfumerie|marionnaud|douglas/],
+  ["essen", /migros|\bcoop\b|denner|\baldi\b|\blidl\b|\bvolg\b|\bspar\b|\blandi\b|baeckerei|backerei|konditorei|metzgerei|kaeserei|hofladen|too good to go|migrolino|pronto|k ?kiosk|\bkiosk\b|\bavec\b|brezelkoenig|manor food|alnatura|sutter begg|bio partner/],
   ["ferien", /hotel|booking\.com|airbnb|easyjet|\bswiss (int|air)|edelweiss|ryanair|lufthansa|\bflug|reisebuero|\btui\b|hotelplan|kuoni|ferienwohnung|expedia|camping|europcar|\bsixt\b|hertz|flixbus|trainline|\bhostel|airport|flughafen/],
-  ["kleid", /\bh ?& ?m\b|\bzara\b|uniqlo|zalando|about you|\bc ?& ?a\b|\bpkz\b|globus|jelmoli|schuh|dosenbach|ochsner|\bbata\b|\bmango\b|snipes|blue tomato|bershka|\bnike\b|adidas|\bpuma\b|levi'?s|snkrs|foot ?locker|jack ?& ?jones|coiffeur|friseur|barber/],
-  ["heim", /\bikea\b|micasa|conforama|interio|moebel|\bjysk\b|pfister|livique|\bfust\b|interdiscount|digitec|galaxus|brack|media ?markt|hornbach|\bjumbo\b|\bobi\b|bauhaus|do ?it ?\+? ?garden|\bmanor\b|\btemu\b|amazon/],
-  ["frei", /\bkino\b|cinema|pathe|theater|konzert|ticketcorner|eventfrog|starticket|museum|\bzoo\b|bowling|\bsteam|playstation|nintendo|xbox|decathlon|sportxx|schwimmbad|hallenbad|therme|aquabasilea|bergbahn|skigebiet|europa-?park|orell fuessli|thalia|ex libris|fitness|\bgym\b|update fitness|\bclub\b|\bverein\b|swisslos/],
-  ["divers", /bancomat|bargeld|geldautomat|\batm\b|bezug|gebuehr|kontofuehrung|die post\b|post ch|\bspende\b|geschenk/]
+  ["pflege", /coiffeur|friseur|barber|kosmetik|nagelstudio|massage/],
+  ["kleid", /\bh ?& ?m\b|\bzara\b|uniqlo|zalando|about you|\bc ?& ?a\b|\bpkz\b|globus|jelmoli|schuh|dosenbach|ochsner(?! sport)|\bbata\b|\bmango\b|snipes|blue tomato|bershka|\bnike\b|adidas|\bpuma\b|levi'?s|snkrs|foot ?locker|jack ?& ?jones/],
+  ["elek", /\bfust\b|interdiscount|digitec|brack|media ?markt|mobilezone|apple store|fnac/],
+  ["garten", /hornbach|\bjumbo\b|\bobi\b|bauhaus|do ?it ?\+? ?garden|gartencenter/],
+  ["heim", /\bikea\b|micasa|conforama|interio|moebel|\bjysk\b|pfister|livique|galaxus|\bmanor\b|\btemu\b|amazon/],
+  ["games", /\bsteam|playstation|nintendo|xbox|epic games|riot games|blizzard/],
+  ["sport", /fitness|\bgym\b|decathlon|sportxx|ochsner sport|intersport|schwimmbad|hallenbad|bergbahn|skigebiet|skipass|tennis|kletter|velo|bike/],
+  ["hobby", /\bverein\b|\bclub\b|bastel|modellbau|musikhaus|foto|angel|fischer(ei|patent)|creativa|brettspiel/],
+  ["bild", /orell fuessli|thalia|ex libris|buchhand|udemy|coursera|kursgebuehr|schule|fhnw|universitaet/],
+  ["frei", /\bkino\b|cinema|pathe|theater|konzert|ticketcorner|eventfrog|starticket|museum|\bzoo\b|bowling|therme|aquabasilea|europa-?park|swisslos/],
+  ["bargeld", /bancomat|bargeld|geldautomat|\batm\b|bezug/],
+  ["geb", /gebuehr|kontofuehrung|die post\b|post ch|spesen/],
+  ["gesch", /\bspende|geschenk|blumen|fleurop/]
 ];
 const LOHN = /\blohn|salaer|gehalt|salary|payroll/;
 const FUELL = /\b(kartenzahlung|zahlung|zahlungen|einkauf|kauf|dienstleistung|debit|visa|mastercard|maestro|twint|lsv|ebill|dauerauftrag|gutschrift|belastung|lastschrift|e-banking|auftrag|vergueting|verguetung|vom|von|an|bei|am|in|der|die|das|ch|che|ag|gmbh|sa|sarl|online|karte|karten|nr|card|payment|pos|kontaktlos|chf|eur|usd|x+)\b/g;
@@ -37,7 +54,7 @@ export function einordnen(text, b, regeln, subs) {
   if (g && (subs[g] || g === "umb" || (b > 0 && (g === "ein" || g === "lohn")))) return g;
   const f = falten(text);
   if (b > 0 && LOHN.test(f)) return "lohn";
-  for (const [c, re] of REGELN) if (re.test(f)) return c === "umb" || subs[c] ? c : "unk";
+  for (const [c, re] of REGELN) if (re.test(f)) return c === "umb" || subs[c] ? c : subs[ELTERN[c]] ? ELTERN[c] : "unk";
   return b > 0 ? "ein" : "unk";
 }
 

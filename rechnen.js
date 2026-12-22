@@ -8,26 +8,34 @@ export const rund = (n) => Math.round(n * 100) / 100;
 const zahl = (x, d = 0) => (typeof x === "number" && isFinite(x) ? x : d);
 
 /* ---------- Anlagen, die der Kursautomat kennt ----------
-   l = geschätzte Länderaufteilung in Prozent. ref = Fonds hat keinen Börsenkurs, darum folgt er einem ETF mit gleichem Index. */
+   l = geschätzte Länderaufteilung in Prozent, g = Gruppe im Kreisdiagramm, z = kurzer Name im Kursband.
+   ref = Fonds hat keinen Börsenkurs, darum folgt er einem ETF mit gleichem Index. */
 export const ANLAGEN = {
-  acwi:    { n: "iShares MSCI All Country World (CHF)", l: { us: 64, ch: 2, em: 10, re: 24 } },
-  sp500:   { n: "Amundi Core S&P 500 Swap (USD)", l: { us: 100 } },
-  sc600:   { n: "Amundi S&P SmallCap 600 Screened (CHF)", l: { us: 100 } },
-  spi:     { n: "iShares Core SPI (CH)", l: { ch: 100 } },
-  usa:     { n: "Index MSCI USA", ref: 1, l: { us: 100 } },
-  welt:    { n: "Index MSCI World", ref: 1, l: { us: 73, re: 27 } },
-  weltsc:  { n: "Index MSCI World Small Cap", ref: 1, l: { us: 61, re: 39 } },
-  em:      { n: "Index Schwellenländer", ref: 1, l: { em: 100 } },
-  smi:     { n: "Index SMI", ref: 1, l: { ch: 100 } },
-  btc:     { n: "Bitcoin", krypto: 1, l: {} }
+  acwi:    { n: "iShares MSCI All Country World (CHF)", z: "MSCI ACWI", g: "welt", l: { us: 64, ch: 2, em: 10, re: 24 } },
+  sp500:   { n: "Amundi S&P 500 Swap (USD)", z: "S&P 500", g: "usa", l: { us: 100 } },
+  sc600:   { n: "Amundi S&P SmallCap 600 Screened (CHF)", z: "SmallCap 600", g: "small", l: { us: 100 } },
+  spi:     { n: "iShares Core SPI (CH)", z: "SPI", g: "ch", l: { ch: 100 } },
+  vt:      { n: "Vanguard Total World Stock (VT, USD)", z: "VT", g: "welt", l: { us: 62, ch: 2, em: 11, re: 25 } },
+  vwrl:    { n: "Vanguard FTSE All-World (VWRL, CHF)", z: "FTSE All-World", g: "welt", l: { us: 63, ch: 2, em: 10, re: 25 } },
+  nasdaq:  { n: "iShares Nasdaq 100 (USD)", z: "Nasdaq 100", g: "usa", l: { us: 97, re: 3 } },
+  smim:    { n: "iShares SMIM (CH)", z: "SMIM", g: "ch", l: { ch: 100 } },
+  gold:    { n: "ZKB Gold ETF (CHF)", z: "Gold", g: "gold", l: {} },
+  btc:     { n: "Bitcoin", z: "Bitcoin", g: "krypto", krypto: 1, l: {} },
+  eth:     { n: "Ethereum", z: "Ethereum", g: "krypto", krypto: 1, l: {} },
+  usa:     { n: "Index MSCI USA", z: "MSCI USA", ref: 1, g: "usa", l: { us: 100 } },
+  welt:    { n: "Index MSCI World", z: "MSCI World", ref: 1, g: "welt", l: { us: 73, re: 27 } },
+  weltsc:  { n: "Index MSCI World Small Cap", z: "World Small Cap", ref: 1, g: "small", l: { us: 61, re: 39 } },
+  em:      { n: "Index Schwellenländer", z: "Emerging Markets", ref: 1, g: "em", l: { em: 100 } },
+  smi:     { n: "Index SMI", z: "SMI", ref: 1, g: "ch", l: { ch: 100 } }
 };
-export const LAENDER = { us: "USA", ch: "Schweiz", em: "Schwellenländer", re: "Übrige Länder" };
+export const GRUPPEN = { welt: ["Aktien weltweit", 0], usa: ["Aktien USA", 1], small: ["Kleine Firmen", 2], ch: ["Aktien Schweiz", 4], em: ["Schwellenländer", 5], krypto: ["Krypto", 3], gold: ["Gold", 6], sonst: ["Andere Anlagen", 7], cash: ["Nicht investiert", 8] };
+export const LAENDER = { us: ["USA", 1], ch: ["Schweiz", 4], em: ["Schwellenländer", 5], re: ["Übrige Länder", 0], ohne: ["Ohne Land (Krypto, Gold, Bargeld)", 8] };
 /* zaehlt = gehört zum Vermögen. anlage = Wert folgt den Kursen. */
 export const ARTEN = {
   bar:      { n: "Konto", zaehlt: 1 },
-  depot:    { n: "Depot", zaehlt: 1, anlage: 1 },
+  depot:    { n: "Depot oder andere Anlage", zaehlt: 1, anlage: 1 },
   s3a:      { n: "Säule 3a", zaehlt: 1, anlage: 1 },
-  btc:      { n: "Bitcoin", zaehlt: 1, anlage: 1 },
+  btc:      { n: "Krypto", zaehlt: 1, anlage: 1 },
   gebunden: { n: "Gebundenes Geld", zaehlt: 1 },
   steuer:   { n: "Steuerreserve", zaehlt: 0 }
 };
@@ -76,29 +84,73 @@ export function vermoegen(S, K) {
   const z = S.konten.map((a) => ({ a, w: kontoWert(a, K) }));
   return { zeilen: z, total: z.reduce((s, x) => s + (ARTEN[x.a.art].zaehlt ? x.w : 0), 0) };
 }
-/* Wie sich die heutigen Bestände über einen Zeitraum entwickelt haben. */
-export function kursVerlauf(posn, K, abTag) {
-  const mit = posn.filter((p) => p.k && K.inst[p.k] && posWert(p, K) > 0);
-  if (!mit.length) return [];
-  const tage = new Set();
-  mit.forEach((p) => K.inst[p.k].t.forEach((t) => { if (t >= abTag) tage.add(t); }));
-  const start = mit.reduce((m, p) => (K.inst[p.k].t[0] > m ? K.inst[p.k].t[0] : m), abTag);
-  /* Nur Handelstage: Bitcoin allein erzeugt sonst flache Wochenenden. */
-  const nurBtc = mit.every((p) => p.k === "btc");
-  return [...tage].sort().filter((t) => t >= start && (nurBtc || ![0, 6].includes(new Date(t + "T12:00:00Z").getUTCDay())))
-    .map((t) => ({ t, w: mit.reduce((s, p) => s + posWert(p, K, t), 0) }));
+/* Geld, das in einem Depot liegt und noch nicht investiert ist, ist eine eigene Position. */
+export const istRest = (p) => p.id.startsWith("bar-");
+export const restVon = (a) => (a.pos || []).find(istRest) || null;
+export function restSetzen(a, b) { const r = restVon(a); b = rund(Math.max(0, b)); if (r) { r.w = b; r.d = tag(); } else if (b >= .01) a.pos.push({ id: "bar-" + a.id, n: "Nicht investiert", k: "", stk: null, w: b, d: tag(), soll: 0, ek: 0, einst: null, kf: [], seit: tag() }); }
+/* Rechnerische Anteile. Bei Fonds ohne Stückzahl ergeben sie sich aus Betrag und Kurs am Tag der Eingabe. */
+export function anteile(p, K) { if (p.stk !== null && p.stk !== undefined) return p.stk; const k = p.k ? kursAm(K, p.k, p.d) : null; return k ? zahl(p.w) / k : zahl(p.w); }
+/* Anteile an einem früheren Tag: spätere Käufe zählen noch nicht. */
+export function anteileAm(p, K, d, start) { if (d < (p.seit || start)) return 0; return Math.max(0, anteile(p, K) - (p.kf || []).reduce((s, x) => s + (x.d > d ? x.s : 0), 0)); }
+/* Entwicklung ab Start. w = Wert in Franken, r = Rendite in Prozent ohne Einfluss der Einzahlungen. */
+export function entwicklung(posn, K, ab, start) {
+  const P = posn.filter((p) => !istRest(p) && p.k && K.inst[p.k] && anteile(p, K) > 0), fest = posn.filter((p) => !P.includes(p)), tage = new Set();
+  ab = ab < start ? start : ab;
+  P.forEach((p) => K.inst[p.k].t.forEach((t) => { if (t >= ab) tage.add(t); }));
+  const nurKrypto = P.length > 0 && P.every((p) => ANLAGEN[p.k].krypto), T = [...tage].sort().filter((t) => nurKrypto || ![0, 6].includes(new Date(t + "T12:00:00Z").getUTCDay())), L = [];
+  let idx = 1, vor = null;
+  T.forEach((t) => {
+    if (vor) { let a = 0, b = 0; P.forEach((p) => { const n = anteileAm(p, K, vor, start); a += n * kursAm(K, p.k, vor); b += n * kursAm(K, p.k, t); }); if (a > 0) idx *= b / a; }
+    const w = P.reduce((s, p) => s + anteileAm(p, K, t, start) * kursAm(K, p.k, t), 0) + fest.reduce((s, p) => s + (t >= (p.seit || start) ? posWert(p, K) : 0), 0);
+    if (w > 0 || L.length) { L.push({ t, w, r: (idx - 1) * 100 }); vor = t; }
+  });
+  return L;
 }
-export function laender(S, K) {
-  const o = { us: 0, ch: 0, em: 0, re: 0 }; let t = 0;
-  S.konten.forEach((a) => { if (a.art !== "depot" && a.art !== "s3a") return;
-    (a.pos || []).forEach((p) => { const w = posWert(p, K), l = (ANLAGEN[p.k] || {}).l; if (!l || !(w > 0)) return; t += w; Object.keys(o).forEach((q) => { o[q] += w * (l[q] || 0) / 100; }); }); });
-  return { t, o };
+export function heute(posn, K) { return posn.reduce((s, p) => { const x = p.k ? K.inst[p.k] : null; if (!x || x.c.length < 2) return s; return s + posWert(p, K) * (1 - x.c[x.c.length - 2] / x.c[x.c.length - 1]); }, 0); }
+/* Worin und wo das investierte Geld steckt. */
+export function verteilung(S, K, wie) {
+  const o = {}, dazu = (k, w) => { if (w > .005) o[k] = (o[k] || 0) + w; };
+  S.konten.filter((a) => ARTEN[a.art].anlage).forEach((a) => (a.pos || []).forEach((p) => {
+    const w = posWert(p, K), x = ANLAGEN[p.k];
+    if (wie === "konto") dazu(a.id, w);
+    else if (wie === "gruppe") dazu(istRest(p) ? "cash" : x ? x.g : "sonst", w);
+    else { const l = x && !istRest(p) ? x.l : {}, s = Object.values(l).reduce((q, v) => q + v, 0); if (!s) dazu("ohne", w); else Object.keys(l).forEach((q) => dazu(q, w * l[q] / s)); }
+  }));
+  return Object.entries(o).map(([k, w]) => ({ k, w })).sort((a, b) => b.w - a.w);
 }
-export function btcAnteil(S, K) {
-  const v = vermoegen(S, K), b = v.zeilen.filter((x) => x.a.art === "btc").reduce((s, x) => s + x.w, 0);
-  return v.total > 0 ? b / v.total * 100 : 0;
+/* Einzahlung verbuchen. n = gekaufte Anteile je Position, rest = Geld, das danach uninvestiert bleibt. */
+export function einzahlen(a, K, o) {
+  const r = restVon(a), topf = o.b + (r ? r.w : 0), ganz = a.pos.filter((p) => !istRest(p) && p.stk !== null), betraege = a.pos.filter((p) => !istRest(p) && p.stk === null);
+  if (ganz.length) {
+    const rest = Math.min(Math.max(0, o.rest), topf), G = ganz.map((p) => ({ p, n: zahl(o.n[p.id]), k: (p.k ? kursAm(K, p.k, o.d) : 0) || p.ek || 1 })).filter((x) => x.n > 0), s = G.reduce((q, x) => q + x.n * x.k, 0);
+    if (!G.length) { restSetzen(a, topf); return; }
+    G.forEach((x) => { const kosten = (topf - rest) * x.n * x.k / s, vorher = x.p.stk;
+      x.p.stk = +(x.p.stk + x.n).toFixed(8); x.p.ek = kosten / x.n; if (!vorher && x.p.einst === null) x.p.einst = 0; if (x.p.einst !== null) x.p.einst = rund(x.p.einst + kosten);
+      if (!vorher) { x.p.seit = o.d; x.p.kf = []; } else { x.p.kf = (x.p.kf || []).concat({ d: o.d, s: x.n }); if (o.d < x.p.seit) x.p.seit = o.d; } });
+    restSetzen(a, rest);
+  } else {
+    const W = betraege.map((p) => posWert(p, K)), S1 = betraege.reduce((q, p) => q + p.soll, 0), S0 = W.reduce((q, w) => q + w, 0);
+    betraege.forEach((p, i) => { const teil = o.b * (S1 > 0 ? p.soll / S1 : S0 > 0 ? W[i] / S0 : 1 / betraege.length), kd = p.k ? kursAm(K, p.k, o.d) : 0, kh = p.k ? kursAm(K, p.k) : 0, leer = !(W[i] > 0);
+      if (teil <= 0) return;
+      p.w = W[i] + (kd && kh ? teil / kd * kh : teil); p.d = tag(); if (leer && p.einst === null) p.einst = 0; if (p.einst !== null) p.einst = rund(p.einst + teil);
+      if (leer) { p.seit = o.d; p.kf = []; } else p.kf = (p.kf || []).concat({ d: o.d, s: kd ? teil / kd : teil }); });
+  }
 }
-/* Nächster Kauf: nur ganze Anteile, immer dort, wo am meisten zum Ziel fehlt. */
+/* Einmalige Umstellung: Depots führen nur ganze Anteile, der Rest wird als Geld ausgewiesen. Der Gesamtwert bleibt gleich. */
+export function ganzeAnteile(a, K) {
+  if (a.art !== "depot") return false; let rest = 0, neu = false;
+  a.pos.forEach((p) => {
+    if (istRest(p) || !p.k || ANLAGEN[p.k].ref || ANLAGEN[p.k].krypto) return;
+    const kurs = kursAm(K, p.k), n = anteile(p, K); if (!kurs) return;
+    if (p.stk !== null && Number.isInteger(p.stk)) return;
+    const g = Math.floor(n + 1e-6), b = (n - g) * kurs, w = n * kurs;
+    if (p.einst !== null && w > 0) p.einst = rund(p.einst * (1 - b / w));
+    p.stk = g; p.w = 0; rest += b; neu = true;
+  });
+  if (neu && rest >= .01) { const r = restVon(a); restSetzen(a, rest + (r ? r.w : 0)); }
+  return neu;
+}
+/* Vorschlag beim Verbuchen einer Einzahlung: nur ganze Anteile, immer dort, wo am meisten zum Ziel fehlt. */
 export function kaufplan(a, K, betrag) {
   const P = (a.pos || []).filter((p) => p.soll > 0).map((p) => ({ p, kurs: p.k ? kursAm(K, p.k) : null, w: posWert(p, K), n: 0 }));
   if (!P.length || P.some((x) => !(x.kurs > 0))) return null;
@@ -113,11 +165,34 @@ export function kaufplan(a, K, betrag) {
   return { P, rest: rund(rest) };
 }
 
+/* Jede Anlage und jedes Konto behält überall dieselbe Farbe. */
+export function farbenVergeben(S) {
+  const wunsch = { bar: 0, depot: 1, s3a: 2, btc: 3, gebunden: 8, steuer: 8 }, weg = new Set(S.konten.map((a) => a.f).filter((f) => f !== null)); let neu = false;
+  S.konten.forEach((a) => { if (a.f !== null) return; let f = wunsch[a.art]; if (f !== 8 && weg.has(f)) { const frei = [4, 5, 6, 7, 1, 2, 3, 0].find((x) => !weg.has(x)); if (frei !== undefined) f = frei; } a.f = f; weg.add(f); neu = true; });
+  return neu;
+}
+
 /* ---------- Budget und Ausgaben ---------- */
 /* Betrag, der in einem Monat gilt: letzter Schritt mit «ab» vor oder in diesem Monat. */
 export function stufe(L, m) { let b = 0, t = ""; (L || []).forEach((s) => { if (s.ab <= m && s.ab >= t) { b = zahl(s.b); t = s.ab; } }); return b; }
 export function stufeSetzen(L, m, b) { return (L || []).filter((s) => s.ab !== m).concat({ ab: m, b }).sort((x, y) => x.ab.localeCompare(y.ab)); }
 export const subsVon = (S) => { const o = {}; S.budgets.forEach((b) => b.subs.forEach((s) => { o[s.id] = b; })); return o; };
+/* Kategorien, die Version 16 ergänzt. Dritter Wert = Name, dann bisherige Kategorie, aus der sie entstanden ist. */
+export const NEUEKAT = [
+  ["wohnen", "inet", "Internet und TV", "neben"],
+  ["haushalt", "take", "Take-away und Kantine", "resto"], ["haushalt", "drog", "Drogerie", "essen"], ["haushalt", "garten", "Garten und Baumarkt", "heim"],
+  ["auto", "park", "Parkieren", "autofix"], ["auto", "autoab", "Versicherung und Steuern Auto", "autofix"],
+  ["freizeit", "hobby", "Hobby", "frei"], ["freizeit", "sport", "Sport und Fitness", "frei"], ["freizeit", "games", "Games", "frei"], ["freizeit", "ausgang", "Ausgang und Bars", "resto"], ["freizeit", "pflege", "Coiffeur und Pflege", "kleid"],
+  ["abos", "stream", "Streaming und Musik", "handy"], ["abos", "soft", "Software und Apps", "handy"], ["abos", "elek", "Elektronik", "heim"], ["abos", "gesch", "Geschenke und Spenden", "divers"], ["abos", "bild", "Bücher und Bildung", "frei"], ["abos", "bargeld", "Bargeldbezug", "divers"], ["abos", "geb", "Gebühren und Post", "divers"]
+];
+const UMBENANNT = { neben: ["Strom, Internet, Serafe", "Strom, Nebenkosten, Serafe"], resto: ["Restaurant und Take-away", "Restaurant"], autofix: ["Service, Steuern, Parkieren", "Service und Reparatur"], frei: ["Freizeit", "Kino, Konzerte, Ausflüge"], kleid: ["Kleider und Pflege", "Kleider und Schuhe"], handy: ["Handy und Abos", "Handy"] };
+export function kategorienErgaenzen(S) {
+  if (S.kat >= 16) return false; const da = subsVon(S);
+  NEUEKAT.forEach(([b, id, n]) => { const B = S.budgets.find((x) => x.id === b); if (B && !da[id] && B.subs.length < 30) B.subs.push({ id, n, l: 0 }); });
+  S.budgets.forEach((b) => b.subs.forEach((q) => { const u = UMBENANNT[q.id]; if (u && q.n === u[0]) q.n = u[1]; }));
+  S.kat = 16; return true;
+}
+export const ELTERN = Object.fromEntries(NEUEKAT.map((x) => [x[1], x[3]]));
 export function monatsbild(S, tx, m) {
   const sub = {}, zu = subsVon(S); let ein = 0, unklar = 0, umb = 0;
   tx.forEach((x) => {
@@ -205,15 +280,15 @@ export function pruefen(R) {
   const S = { v: 1 };
   S.konten = liste(R.konten, 40).map((a) => {
     a = a || {}; const art = Object.prototype.hasOwnProperty.call(ARTEN, a.art) ? a.art : "bar";
-    const o = { id: idr(a.id), n: txt(a.n, 50) || "Konto", art, plan: stufen(a.plan) };
+    const o = { id: idr(a.id), n: txt(a.n, 50) || "Konto", art, plan: stufen(a.plan), f: Number.isInteger(a.f) && a.f >= 0 && a.f < 9 ? a.f : null, tag: Math.round(num(a.tag, 0, 31)) };
     if (ARTEN[art].anlage) {
       o.pos = liste(a.pos, 60).map((p) => { p = p || {};
-        const q = { id: idr(p.id), n: txt(p.n, 90) || "Position", k: Object.prototype.hasOwnProperty.call(ANLAGEN, p.k) ? p.k : "", stk: p.stk === null || p.stk === undefined ? null : num(p.stk, 0), w: num(p.w, 0), d: dat(p.d) || tag(), soll: num(p.soll, 0, 100), ek: num(p.ek, 0) };
+        const q = { id: idr(p.id), n: txt(p.n, 90) || "Position", k: Object.prototype.hasOwnProperty.call(ANLAGEN, p.k) ? p.k : "", stk: p.stk === null || p.stk === undefined ? null : num(p.stk, 0), w: num(p.w, 0), d: dat(p.d) || tag(), soll: num(p.soll, 0, 100), ek: num(p.ek, 0), seit: dat(p.seit), kf: liste(p.kf, 600).map((x) => ({ d: dat(x && x.d), s: num(x && x.s) })).filter((x) => x.d) };
         q.einst = p.einst === null || p.einst === undefined ? null : num(p.einst, 0); return q; }).filter((p) => p.id);
     } else { o.b = num(a.b); o.zins = num(a.zins, 0, 20); o.d = dat(a.d) || tag(); }
     return o; }).filter((a) => a.id);
-  S.budgets = liste(R.budgets, 40).map((b) => { b = b || {}; return { id: idr(b.id), n: txt(b.n, 50) || "Budget", soll: stufen(b.soll), nb: num(b.nb, 0), reserve: b.reserve ? 1 : 0, subs: liste(b.subs, 20).map((s) => ({ id: idr(s && s.id), n: txt(s && s.n, 50) || "Kategorie" })).filter((s) => s.id) }; }).filter((b) => b.id && b.subs.length);
-  S.lohn = stufen(R.lohn);
+  S.budgets = liste(R.budgets, 40).map((b) => { b = b || {}; return { id: idr(b.id), n: txt(b.n, 50) || "Budget", soll: stufen(b.soll), nb: num(b.nb, 0), reserve: b.reserve ? 1 : 0, subs: liste(b.subs, 40).map((s) => ({ id: idr(s && s.id), n: txt(s && s.n, 50) || "Kategorie", l: num(s && s.l, 0) })).filter((s) => s.id) }; }).filter((b) => b.id && b.subs.length);
+  S.lohn = stufen(R.lohn); S.kat = num(R.kat, 0, 99); S.start = dat(R.start) || "2026-11-01"; S.v16 = R.v16 ? 1 : 0;
   S.einmal = liste(R.einmal, 60).map((e) => { e = e || {}; return { id: idr(e.id) || "e" + Math.random().toString(36).slice(2, 9), m: mon(e.m), n: txt(e.n, 60), b: num(e.b, 0), von: idr(e.von), nach: idr(e.nach) }; }).filter((e) => e.m && (e.von || e.nach));
   S.ziele = liste(R.ziele, 20).map((z) => { z = z || {}; return { id: idr(z.id) || "z" + Math.random().toString(36).slice(2, 9), n: txt(z.n, 50) || "Ziel", konto: idr(z.konto), b: num(z.b, 0) }; });
   S.max3a = { max: num(R.max3a && R.max3a.max, 0), neben: num(R.max3a && R.max3a.neben, 0) };
