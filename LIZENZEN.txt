@@ -1,0 +1,8 @@
+Diese App enthält fremde, frei nutzbare Bausteine:
+
+Firebase JavaScript SDK, Google LLC, Apache License 2.0
+tesseract.js und tesseract.js-core, Apache License 2.0, https://github.com/naptha/tesseract.js
+Sprachdaten Deutsch (tessdata), Apache License 2.0, https://github.com/tesseract-ocr/tessdata
+PDF.js, Mozilla Foundation, Apache License 2.0, https://github.com/mozilla/pdf.js
+
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

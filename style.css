@@ -20,8 +20,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--grund); color: var(--tinte); font: 450 15px/1.4 "Hanken", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+html { -webkit-text-size-adjust: 100%; background: var(--blatt); }
+body { margin: 0; min-height: 100dvh; background: var(--grund); color: var(--tinte); font: 450 15px/1.4 "Hanken", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
 h2 { font-size: 15px; font-weight: 680; display: flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
@@ -133,7 +133,7 @@ dialog[open] { display: flex; flex-direction: column; animation: auf .16s ease-o
 #app > main { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
 #band { position: fixed; z-index: 30; top: 0; left: 0; right: 0; background: #b3262d; color: #fff; padding: calc(12px + env(safe-area-inset-top)) 20px 12px; }
 #hinweis { position: fixed; z-index: 20; left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); margin: auto; width: fit-content; max-width: 420px; padding: 11px 16px; border-radius: 4px; background: var(--tinte); color: var(--blatt); font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; } #hinweis.an { opacity: 1; }
-.mitte { min-height: 100dvh; display: grid; place-items: center; background: #0b121d; color: #e3eaf3; padding: 24px; } .mitte > * { width: 100%; max-width: 360px; } .mitte h1 { font-size: 34px; margin-bottom: 10px; } .mitte .k { width: 100%; margin-top: 12px; } .mitte .k.leise { color: #e3eaf3; border-color: #3a4c66; } .mitte input { background: #152133 !important; color: #e3eaf3 !important; border-color: #3a4c66 !important; } #laden p { text-align: center; color: #93a3b8; } #meldung { min-height: 24px; margin-top: 12px; color: #ffd84d; }
+.mitte { min-height: 100dvh; display: grid; place-items: center; background: #111b2a; color: #e3eaf3; padding: 24px; } .mitte > * { width: 100%; max-width: 360px; } .mitte h1 { font-size: 34px; margin-bottom: 10px; } .mitte .k { width: 100%; margin-top: 12px; } .mitte .k.leise { color: #e3eaf3; border-color: #3a4c66; } .mitte input { background: #0d1623 !important; color: #e3eaf3 !important; border-color: #3a4c66 !important; } #laden p { text-align: center; color: #93a3b8; } #meldung { min-height: 24px; margin-top: 12px; color: #ffd84d; }
 
 @media (min-width: 560px) { .kd { display: block; } .kpis { grid-template-columns: repeat(4, 1fr); } .kpi:first-child b { font-size: 26px; } .kz { grid-template-columns: repeat(4, auto) 1.6fr; } .kz button { grid-column: auto; } }
 @media (min-width: 760px) {
@@ -153,3 +153,8 @@ dialog[open] { display: flex; flex-direction: column; animation: auf .16s ease-o
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (min-width: 1200px) { .bliste { columns: 2; column-gap: 28px; } .bg { break-inside: avoid; } .bg:first-child { padding-top: 12px; } .bliste .bg { border-top: 0; border-bottom: 1px solid var(--linie); } }
+/* Verborgene Beträge bleiben farbig, sind aber verschwommen */
+.blur { filter: blur(.24em); user-select: none; } bdi.blur { display: inline-block; padding: 0 .1em; } .geheim input.zahl:not(:focus) { filter: blur(6px); }
+.zielm { display: block; margin-top: 2px; } .zz small { display: block; }
+.lauf { height: 4px; background: var(--mulde); overflow: hidden; margin: 14px 0; } .lauf i { display: block; width: 35%; height: 100%; background: var(--gelb); animation: lauf 1.3s linear infinite; } @keyframes lauf { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.roh { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; color: var(--leise); margin: 0; max-height: 220px; overflow-y: auto; } .geheim .roh { filter: blur(5px); }
