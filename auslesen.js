@@ -109,12 +109,14 @@ function einzel(p, L, k, kr) {
 }
 /* Bestätigte Werte ins Konto schreiben. Mehr Anteile gelten als Kauf zum heutigen Kurs. */
 export function eintragen(a, K, X) {
-  const P = a.pos.filter((p) => !istRest(p)), alt = P.reduce((s, p) => s + (p.einst || 0), 0), d = tag();
+  const P = a.pos.filter((p) => !istRest(p)), alt = P.reduce((s, p) => s + (p.einst || 0), 0), d = tag(); let gekauft = 0;
   P.forEach((p) => {
     const v = X.werte[p.id]; if (v === undefined || v === null || !(v >= 0)) return; const k = p.k ? kursAm(K, p.k) : 0;
-    if (p.stk !== null) { const n = +(v - p.stk).toFixed(8); if (!n) return; if (p.einst !== null) p.einst = rund(n > 0 ? p.einst + n * (k || p.ek || 0) : p.stk > 0 ? p.einst * v / p.stk : 0); if (!p.stk) { p.seit = d; p.kf = []; if (p.einst === null) p.einst = rund(n * (k || 0)); } else p.kf = (p.kf || []).concat({ d, s: n }); p.stk = v; }
+    if (p.stk !== null) { const n = +(v - p.stk).toFixed(8); if (!n) return; gekauft += n * (k || p.ek || 0); if (p.einst !== null) p.einst = rund(n > 0 ? p.einst + n * (k || p.ek || 0) : p.stk > 0 ? p.einst * v / p.stk : 0); if (!p.stk) { p.seit = d; p.kf = []; if (p.einst === null) p.einst = rund(n * (k || 0)); } else p.kf = (p.kf || []).concat({ d, s: n }); p.stk = v; }
     else if (Math.abs(v - posWert(p, K)) >= .01) { p.w = v; p.d = d; }
   });
   if (X.rest !== null && X.rest !== undefined) restSetzen(a, X.rest);
+  /* Neue Anteile wurden aus dem nicht investierten Geld bezahlt. */
+  else if (gekauft > 0) { const r = a.pos.find(istRest); if (r) restSetzen(a, r.w - gekauft); }
   if (X.eing > 0) { const W = P.map((p) => posWert(p, K)), s = W.reduce((q, w) => q + w, 0), mehr = X.eing - alt; if (s > 0) P.forEach((p, i) => { p.einst = rund(X.eing * W[i] / s); if (alt > 0 && mehr > 1 && p.stk === null) { const k = p.k ? kursAm(K, p.k) : 0; p.kf = (p.kf || []).concat({ d, s: mehr * W[i] / s / (k || 1) }); } }); }
 }
