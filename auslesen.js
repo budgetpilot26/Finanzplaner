@@ -1,8 +1,10 @@
 /* AUSLESEN: liest Bilder und PDF von Saxo, VIAC, Relai und anderen. Alles geschieht auf diesem Gerät.
    Die Texterkennung wird erst geladen, wenn du sie brauchst. */
+import { arbeiter } from "./schutz.js";
 import { ANLAGEN, posWert, kursAm, istRest, restSetzen, rund, tag } from "./rechnen.js";
 
 const hier = (d) => new URL(d, import.meta.url).href;
+let pdfArbeiter = null;
 /* ---------- Datei zu Textzeilen ---------- */
 /* Wörter, die auf gleicher Höhe stehen, bilden eine Zeile. So gehören Name links und Betrag rechts zusammen. */
 export function zeilenBilden(W) {
@@ -27,7 +29,7 @@ async function erkennen(leser, c) {
 export async function textLesen(dateien, melde) {
   let leser = null; const Z = [];
   const ocr = async (bild) => {
-    if (!leser) { melde("Texterkennung wird geladen. Beim ersten Mal sind das rund 6 MB."); const t = await import("./tesseract.js"); leser = await (t.default || t).createWorker("deu", 1, { workerPath: hier("tesseract-worker.js"), corePath: hier("tesseract-kern.js"), langPath: hier("./").replace(/\/$/, ""), workerBlobURL: false, cacheMethod: "none", gzip: true }); await leser.setParameters({ tessedit_pageseg_mode: "11", preserve_interword_spaces: "1" }); }
+    if (!leser) { melde("Texterkennung wird geladen. Beim ersten Mal sind das rund 6 MB."); const t = await import("./tesseract.js"); leser = await (t.default || t).createWorker("deu", 1, { workerPath: arbeiter("tesseract-worker.js"), corePath: hier("tesseract-kern.js"), langPath: hier("./").replace(/\/$/, ""), workerBlobURL: false, cacheMethod: "none", gzip: true }); await leser.setParameters({ tessedit_pageseg_mode: "11", preserve_interword_spaces: "1" }); }
     melde("Text wird erkannt"); return erkennen(leser, await vorbereitet(bild));
   };
   try {
@@ -35,7 +37,7 @@ export async function textLesen(dateien, melde) {
       if (f.size > 2e7) throw new Error("Eine Datei ist grösser als 20 MB.");
       const kopf = new TextDecoder("latin1").decode(await f.slice(0, 1024).arrayBuffer());
       if (kopf.includes("%PDF-")) {
-        melde("PDF wird gelesen"); const pdf = await import("./pdf.js"); pdf.GlobalWorkerOptions.workerSrc = hier("pdf-worker.js");
+        melde("PDF wird gelesen"); const pdf = await import("./pdf.js"); if (!pdfArbeiter) pdfArbeiter = new Worker(arbeiter("pdf-worker.js", true), { type: "module" }); pdf.GlobalWorkerOptions.workerPort = pdfArbeiter;
         const auftrag = pdf.getDocument({ data: new Uint8Array(await f.arrayBuffer()), disableFontFace: true, isEvalSupported: false, enableXfa: false, verbosity: 0 }); let doc;
         try { doc = await auftrag.promise; } catch (e) { throw new Error(e && e.name === "PasswordException" ? "Das PDF ist mit einem Passwort geschützt. Mache stattdessen ein Bildschirmfoto." : "Das PDF konnte nicht gelesen werden."); }
         try {

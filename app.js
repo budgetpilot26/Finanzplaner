@@ -1,5 +1,6 @@
 /* APP: Bildschirm und Bedienung.
    Alle Texte werden als Text eingesetzt, nie als HTML. So kann ein manipulierter Kontoauszug keinen Code einschleusen. */
+import "./schutz.js";
 import { starten } from "./firebase.js";
 import * as R from "./rechnen.js";
 import { textLesen, auswerten, eintragen } from "./auslesen.js";
@@ -102,7 +103,7 @@ function herunterladen(name, text) { const u = URL.createObjectURL(new Blob([tex
 
 /* ---------- Speichern ---------- */
 let offenHaupt = false;
-function sichern(...monate) { if (!monate.length) offenHaupt = true; monate.forEach((m) => offeneTx.add(m)); clearTimeout(uhr); uhr = setTimeout(schreiben, 300); malen(); steuerAuffrischen(); }
+function sichern(...monate) { if (!monate.length) offenHaupt = true; if (R.standMerken(S)) offenHaupt = true; monate.forEach((m) => offeneTx.add(m)); clearTimeout(uhr); uhr = setTimeout(schreiben, 300); malen(); steuerAuffrischen(); }
 const beides = (...m) => { sichern(...m); offenHaupt = true; };
 function schreiben() {
   if (!uid || !S) return; const L = [];
@@ -111,14 +112,9 @@ function schreiben() {
   Promise.all(L).then(() => band("")).catch((e) => band(e && e.code === "permission-denied" ? "Speichern abgelehnt. Prüfe die Datenbankregeln in Firebase (Anleitung Schritt 3)." : "Speichern hat nicht geklappt. Prüfe deine Internetverbindung."));
 }
 function band(t) { const b = $("band"); b.textContent = t; b.hidden = !t; }
-function schnappschuss() {
-  if (!S || !S.konten.length || !kurseGeladen) return;
-  const w = R.rund(R.vermoegen(S, K).total), h = R.tag();
-  if (S.verlauf[h] !== w) { S.verlauf[h] = w; offenHaupt = true; clearTimeout(uhr); uhr = setTimeout(schreiben, 1500); }
-}
 /* Bestehende Daten für diese Version ergänzen: neue Kategorien, feste Farben, Startdatum, ganze Anteile. */
 function vorbereiten() {
-  if (!S) return; const M = new Set(); let neu = R.farbenVergeben(S);
+  if (!S) return; const M = new Set(); let neu = R.farbenVergeben(S); if (R.standMerken(S)) neu = true;
   if (R.kategorienErgaenzen(S)) { neu = true; const subs = R.subsVon(S); Object.keys(T).forEach((m) => T[m].forEach((x) => { if (x.m) return; const c = einordnen(x.t, x.b, S.regeln, subs); if (R.ELTERN[c] === x.c) { x.c = c; M.add(m); } })); }
   if (!S.v16 && Object.keys(K.inst).length) {
     anlagen().forEach((a) => { a.pos.forEach((p) => { if (!p.seit) p.seit = a.art !== "s3a" && R.posWert(p, K) > 0 && p.d > S.start ? p.d : S.start; }); R.ganzeAnteile(a, K); });
@@ -168,6 +164,18 @@ function linie(L, anzeige, o = {}) {
     finger(svg, pw, n, z); z(null); return svg;
   });
 }
+/* Mehrere Konten als einzelne Linien in ihrer Farbe. */
+function mehrlinien(L, konten, anzeige, hoehe) {
+  const n = L.length, W = L.flatMap((x) => x.je), a = Math.min(0, ...W), b = Math.max(...W, 1) * 1.08;
+  return diagramm(hoehe, (w, h) => {
+    const pw = w - RAND, u = h - 22, X = (i) => (n > 1 ? i / (n - 1) * pw : pw / 2), Y = (v) => 4 + (u - 4) * (1 - (v - a) / (b - a)), svg = sv("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img", class: "kurs", "aria-label": "Verlauf von " + konten.map((x) => x.n).join(", ") });
+    stufenAchse(a, b, h > 200 ? 5 : 3).forEach((v) => svg.append(sv("line", { x1: 0, x2: pw, y1: Y(v), y2: Y(v), class: "gitter" }), sv("text", { x: pw + 8, y: Y(v) + 4, class: "skala" }, b < 12000 ? F(v) : kurzZahl(v))));
+    konten.forEach((k, q) => svg.append(sv("path", { d: "M" + L.map((x, i) => X(i).toFixed(1) + " " + Y(x.je[q]).toFixed(1)).join("L"), class: "linie", css: { stroke: farbe(k) } })));
+    const m = Math.max(1, Math.min(n - 1, Math.floor(pw / 110))); for (let q = 0; q <= m; q++) { const i = Math.round(q / m * (n - 1)); svg.append(sv("text", { x: X(i), y: h - 5, class: "unten" + (q === 0 ? " l" : q === m ? " r" : "") }, +L[i].t.slice(8) + "." + +L[i].t.slice(5, 7) + ".")); }
+    const sx = sv("line", { y1: 0, y2: u, class: "strich" }); svg.append(sx); const z = (i) => { sx.classList.toggle("an", i !== null); sx.setAttribute("x1", X(i ?? n - 1)); sx.setAttribute("x2", X(i ?? n - 1)); anzeige(i); };
+    finger(svg, pw, n, z); z(null); return svg;
+  });
+}
 function funke(p) {
   const x = p.k && K.inst[p.k]; if (!x) return el("span", { class: "funke" });
   const c = x.c.slice(-30), a = Math.min(...c), b = Math.max(...c), w = 84, h = 24;
@@ -199,22 +207,34 @@ function saeulen(M, waehlen) {
 function sStart() {
   if (!S.konten.length) return [teil("Noch keine Konten", "b12", null, el("p", {}, "Lade dein Finanzprofil oder lege dein erstes Konto an."), el("div", { class: "kn" }, profilKnopf(), knopf("Konto anlegen", () => kontoBearb(null), "leise")))];
   const v = R.vermoegen(S, K), z = v.zeilen.filter((x) => R.ARTEN[x.a.art].zaehlt), res = v.zeilen.filter((x) => !R.ARTEN[x.a.art].zaehlt), jetzt = R.monat(), b = R.monatsbild(S, T[jetzt] || [], jetzt), alle = anlagen().flatMap((a) => a.pos), hte = R.heute(alle, K), inv = anlagen().reduce((s, a) => s + R.kontoWert(a, K), 0);
-  const VL = Object.keys(S.verlauf).sort().filter((d) => d >= S.start), anf = VL.filter((d) => d < jetzt).pop() || VL[0], diff = anf && anf !== R.tag() ? v.total - S.verlauf[anf] : null;
+  const TW = R.tageswerte(z.map((x) => x.a), K, [R.mPlus(jetzt, -1) + "-20", S.start].sort().pop(), S.start), an0 = TW.filter((x) => x.t < jetzt).pop() || TW[0], anf = an0 && an0.t, diff = an0 && anf !== R.tag() ? v.total - an0.w : null;
   const vor = R.mPlus(jetzt, -1), alt = S.konten.filter((a) => !istAnlage(a)).map((a) => a.d).sort()[0], aufg = [];
   if (S.lohn.length && Object.keys(T).length && !(T[vor] || []).length) aufg.push(["Kontoauszug " + MO[+vor.slice(5) - 1] + " fehlt noch", "Einlesen", importStart]);
   if (alt && alt < jetzt + "-01") aufg.push(["Kontostände zuletzt am " + tName(alt) + " eingetragen", "Aktualisieren", kontoStaende]);
   if (z.some((x) => x.w < -.5)) aufg.push(["Ein Kontostand ist negativ", "Prüfen", kontoStaende]);
-  const pr = b.soll > 0 ? b.ist / b.soll * 100 : 0, les = el("p", { class: "leise" }), VR = VL.map((t) => ({ t, w: S.verlauf[t] }));
+  const pr = b.soll > 0 ? b.ist / b.soll * 100 : 0;
   const kz = (x, unter) => el("button", { type: "button", class: "z", onclick: () => kontoBearb(x.a) }, el("span", { class: "zl" }, punkt(x.a), el("span", {}, x.a.n, el("small", {}, unter))), el("span", { class: "zr" }, F(x.w), x.t ? el("small", { class: vz(x.t) }, V(x.t)) : null));
   return [aufg.length ? el("div", { class: "aufgaben" }, aufg.map(([t, k, f]) => el("div", {}, el("span", {}, t), knopf(k, f, "klein")))) : null,
     kopf(["Gesamtvermögen", F(v.total), diff !== null ? V(diff) + " seit " + tName(anf) : "CHF"], ["Investiert", F(inv), v.total > 0 ? P(inv / v.total * 100, 0) + " des Vermögens" : null], ["Anlagen am letzten Handelstag", V(hte), inv > 0 ? VP(hte / (inv - hte) * 100, 2) : null, vz(hte)], ["Ausgaben im " + MO[+jetzt.slice(5) - 1], F(b.ist), b.soll ? "von " + F(b.soll) + " Budget" : "kein Budget"]),
     el("div", { class: "raster" },
-      teil("Vermögen", "b8", null, v.total > 0 ? el("div", { class: "bandlage", role: "img", "aria-label": "Aufteilung nach Konten" }, z.filter((x) => x.w > 0).map((x) => el("i", { title: x.a.n + " " + P(x.w / v.total * 100, 0), css: { "flex-grow": x.w / v.total * 1000, background: farbe(x.a) } }))) : null,
-        VR.length > 1 ? [les, linie(VR, (i) => { schreib(les, i === null ? "Gesamtwert an den Tagen, an denen du die App geöffnet hast" : tName(VR[i].t) + ": " + F(VR[i].w)); }, { neutral: 1, hoehe: innerWidth >= 1000 ? 390 : 200 })] : el("p", { class: "leise" }, "Der Verlauf beginnt, sobald du die App an zwei verschiedenen Tagen geöffnet hast.")),
+      vermoegenTeil(v),
       teil("Konten", "b4", knopf("Hinzufügen", () => kontoBearb(null), "mini"), z.map((x) => { x.t = istAnlage(x.a) ? R.heute(x.a.pos, K) : 0; return kz(x, istAnlage(x.a) ? dauerText(x.a) : "Stand " + tName(x.a.d)); }), res.map((x) => kz(x, "Nicht mitgezählt, gehört dem Steueramt")), el("div", { class: "kn" }, knopf("Alle Stände aktualisieren", kontoStaende, "leise klein"))),
       inv > 0 ? verteilungTeil("b4") : null,
       teil("Ausgaben im " + MO[+jetzt.slice(5) - 1], "b4", knopf("Öffnen", () => geh("ausgaben"), "mini"), el("div", { class: "paar" }, el("b", {}, F(b.ist)), el("span", {}, b.soll ? "von " + F(b.soll) : "noch kein Budget")), balken(pr), b.B.filter((x) => x.ist > 0 && !x.b.reserve).sort((x, y) => y.ist - x.ist).slice(0, 5).map((x) => zeile(x.b.n, F(x.ist)))),
       steuerTeil("b4"))];
+}
+/* Vermögen an jedem Tag. Über die Knöpfe wählst du, welche Konten mitzählen. */
+function vermoegenTeil(v) {
+  const alle = S.konten.filter((a) => R.kontoWert(a, K) || (a.h || []).some((x) => x.b) || istAnlage(a)), std = alle.filter((a) => R.ARTEN[a.art].zaehlt), wahl0 = U.wahl && alle.filter((a) => U.wahl.has(a.id)), A = wahl0 && wahl0.length ? wahl0 : std, einzeln = U.einzeln && A.length > 1, istStd = A.length === std.length && A.every((a) => std.includes(a));
+  const d = new Date(), z = U.vzeit || 0; if (z === 30) d.setMonth(d.getMonth() - 1); else if (z === 90) d.setMonth(d.getMonth() - 3); else if (z === 365) d.setFullYear(d.getFullYear() - 1);
+  const L = R.tageswerte(A, K, z ? R.tag(d) : S.start, S.start), les = el("p", { class: "les" }), h = innerWidth >= 1000 ? 360 : 210, erst = A.filter((a) => !istAnlage(a) && a.h && a.h.length && a.h[0].d > S.start).map((a) => a.h[0].d).sort().pop(), lang = (n) => S.start < R.tag(new Date(Date.now() - n * 864e5));
+  const zeig = (i) => { const x = L[i ?? L.length - 1], dif = x.w - L[0].w; les.replaceChildren(el("b", {}, F(x.w)), el("span", {}, i === null || i === undefined ? (istStd ? "Gesamtvermögen heute" : A.length === 1 ? A[0].n + " heute" : A.length + " Konten heute") : tName(x.t)), i === null && L.length > 1 ? el("span", { class: vz(Math.round(dif)) }, V(dif) + " seit " + tName(L[0].t)) : "", ...(einzeln ? A.map((a, q) => el("span", { class: "lk" }, punkt(a), a.n + " " , el("em", {}, F(x.je[q])))) : [])); };
+  const klick = (a) => { const s = new Set(istStd && !U.wahl ? [] : A.map((x) => x.id)); if (s.has(a.id)) s.delete(a.id); else s.add(a.id); U.wahl = s.size ? s : null; malen(); };
+  if (L.length) zeig(null);
+  return teil("Vermögen", "b8", [segmente([[0, "Summe"], [1, "Einzeln"]], U.einzeln ? 1 : 0, (x) => { U.einzeln = x; malen(); }), segmente([[30, "1 M."]].concat(lang(92) ? [[90, "3 M."]] : [], lang(366) ? [[365, "1 J."]] : [], [[0, "Alles"]]), z, (x) => { U.vzeit = x; malen(); })],
+    el("div", { class: "chips", role: "group", "aria-label": "Konten wählen" }, el("button", { type: "button", "aria-pressed": String(istStd && !U.wahl), onclick: () => { U.wahl = null; malen(); } }, "Gesamt"), alle.map((a) => el("button", { type: "button", "aria-pressed": String(!!U.wahl && A.includes(a)), onclick: () => klick(a) }, punkt(a), a.n))),
+    L.length > 1 ? [les, einzeln ? mehrlinien(L, A, zeig, h) : linie(L, zeig, { neutral: 1, hoehe: h })] : el("p", { class: "leise" }, "Der Verlauf erscheint ab dem zweiten Tag."),
+    erst ? el("p", { class: "leise" }, "Vor dem " + tName(erst) + " kennt die App den Kontostand nicht und nimmt den ersten bekannten. Unter «Alle Stände aktualisieren» kannst du frühere Stände nachtragen.") : null);
 }
 /* Zeigt, wie viel Geld für die Steuern auf der Seite liegen sollte. */
 function steuerTeil(breite) {
@@ -228,14 +248,24 @@ function steuerTeil(breite) {
 /* Steuerrechner: Tarife aller Gemeinden, geladen erst bei Bedarf. Gerechnet wird nur auf diesem Gerät. */
 const TARIFJAHR = 2026; let steuerMod = null;
 function steuerLaden() { return steuerMod = steuerMod || (async () => { const [M, r] = await Promise.all([import("./steuern.js"), fetch("steuerdaten.json")]); if (!r.ok) throw 0; M.setzen(await r.json()); return { M, orte: M.orte(TARIFJAHR) }; })().catch((e) => { steuerMod = null; throw e; }); }
-async function steuerRechnen(t) {
+async function steuerRechnen(t, a3) {
   const { M, orte } = await steuerLaden(), o = orte.find((x) => x.id === t.ort); if (!o) return null;
-  const b = R.steuerBasis(S, K, t), m = t.ziv === "m", ab = (e) => ({ pillar3a: e > 0 ? Math.floor(Math.min(b.a3, 7258)) : 0, travelExpenses: e > 0 ? t.fahrt : 0, mealCosts: e > 0 ? t.essen : 0, otherDeductions: t.abz });
+  const b = R.steuerBasis(S, K, t); if (a3 !== undefined) b.a3 = a3; const m = t.ziv === "m", ab = (e) => ({ pillar3a: e > 0 ? Math.floor(Math.min(b.a3, 7258)) : 0, travelExpenses: e > 0 ? t.fahrt : 0, mealCosts: e > 0 ? t.essen : 0, otherDeductions: t.abz });
   const x = await M.rechnen({ calculationType: "incomeAndWealth", relationship: m ? "m" : "s", locationId: o.id, cantonId: o.kid, year: TARIFJAHR, children: 0, fortune: b.verm, persons: [{ age: 30, confession: t.konf, incomeType: "net", income: b.eink, deductions: ab(b.eink) }].concat(m ? [{ age: 30, confession: t.konf, incomeType: "net", income: t.eink2, deductions: {} }] : []) });
   return { o, b, total: Math.round(x.taxesTotalNet), L: [["Bund", x.taxesIncomeBund], ["Kanton " + o.k, x.taxesIncomeCanton], ["Gemeinde " + o.n, x.taxesIncomeCity], ["Kirche", x.taxesIncomeChurch + x.taxesFortuneChurch], ["Vermögenssteuer", x.taxesFortuneCanton + x.taxesFortuneCity], ["Personalsteuer", x.taxesPersonnel]].filter((q) => q[1] >= .5), steuerbar: x.details.taxableIncomeCanton, vsteuerbar: x.details.taxableFortuneCanton };
 }
 /* Bei automatischer Berechnung folgt der Betrag deinem Lohn, deinen Konten und der Säule 3a. */
 async function steuerAuffrischen() { if (!S || !S.steuer.auto || !S.steuer.ort) return; try { const t = S.steuer, x = await steuerRechnen(t); if (x && S && S.steuer === t && x.total !== t.b) { t.b = x.total; if (!document.querySelector("dialog")) malen(); } } catch (e) { /* ohne Netz bleibt der letzte Betrag stehen */ } }
+/* Säule 3a: Einzahlungen im Jahr und was sie an Steuern sparen. */
+let spar3a = { key: "", x: null };
+function saeule3aTeil(breite) {
+  const m = R.monat(), jetzt = +m.slice(0, 4), j = U.j3a || (+m.slice(5) > 10 ? jetzt + 1 : jetzt), a3 = R.plan3a(S, String(j)), max = a3.max, s = Math.min(a3.s, max), t = { ...S.steuer, j }, box = el("div", {}); if (!S.konten.some((a) => a.art === "s3a")) return null;
+  const zeig = (x) => { if (x === "warte") return box.replaceChildren(el("p", { class: "leise" }, "Steuerersparnis wird berechnet")); if (!x) return box.replaceChildren(el("p", { class: "leise" }, "Für " + j + " fehlt das Einkommen. Trage den Lohn oder unter «Steuerrücklage» das Jahreseinkommen ein."));
+    box.replaceChildren(el("div", { class: "paar" }, el("b", { class: "gut" }, F(x.ohne - x.mit)), el("span", {}, "weniger Steuern im Jahr " + j)), zeile("Steuern ohne Säule 3a", F(x.ohne)), zeile("Steuern mit Säule 3a", F(x.mit)), zeile(el("span", {}, "Kostet dich unter dem Strich", el("small", {}, "Einzahlung minus Steuerersparnis")), F(s - (x.ohne - x.mit))), ...(x.voll !== null && max - s > 1 ? [zeile(el("span", {}, "Mit dem Maximum sparst du zusätzlich", el("small", {}, "wenn du noch " + F(max - s) + " einzahlst")), el("span", { class: "gut" }, F(x.mit - x.voll)))] : []), el("p", { class: "leise" }, "Geschätzt für " + (x.o.n + ", " + x.o.k) + " mit den Tarifen " + TARIFJAHR + ". Beim Bezug wird das Geld getrennt und tiefer besteuert.")); };
+  if (!t.ort) box.append(el("p", { class: "leise" }, "Gib bei der Steuerrücklage deinen Wohnort ein. Dann siehst du hier, wie viel Steuern du sparst."), el("div", { class: "kn" }, knopf("Wohnort eingeben", steuerBearb, "leise klein")));
+  else { const b = R.steuerBasis(S, K, t), key = JSON.stringify([t, b.eink, Math.round(b.verm / 100), s, max]); if (!(b.eink > 0)) zeig(null); else if (spar3a.key === key) zeig(spar3a.x); else { zeig("warte"); (async () => { try { const [o, x, v] = [await steuerRechnen(t, 0), await steuerRechnen(t, s), max - s > 1 ? await steuerRechnen(t, max) : null]; if (!o) return zeig(null); spar3a = { key, x: { ohne: o.total, mit: x.total, voll: v && v.total, o: o.o } }; zeig(spar3a.x); } catch (e) { box.replaceChildren(el("p", { class: "leise" }, "Die Steuerersparnis konnte nicht berechnet werden. Prüfe die Internetverbindung.")); } })(); } }
+  return teil("Säule 3a", breite, [segmente([[jetzt, String(jetzt)], [jetzt + 1, String(jetzt + 1)]], j, (x) => { U.j3a = x; malen(); }), knopf("Bearbeiten", max3a, "mini")], el("div", { class: "paar" }, el("b", {}, F(a3.s)), el("span", {}, "von " + F(max) + " eingeplant")), balken(max ? a3.s / max * 100 : 0), el("p", { class: a3.s > max + 1 ? "schlecht" : "leise" }, a3.s > max + 1 ? F2(a3.s - max) + " über dem Maximum. Zu viel Einbezahltes bringt keinen Abzug." : a3.s < max - 1 ? F(max - a3.s) + " wären noch möglich" : "Maximum genau ausgeschöpft"), box);
+}
 const einfach = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function steuerBearb() {
   const t = S.steuer, jetzt = +R.monat().slice(0, 4), a = S.konten.find((k) => k.art === "steuer"); let auto = t.b > 0 && !t.auto ? 0 : 1, ort = t.ort, erg = null, lauf = 0, u = null, orte = [];
@@ -342,9 +372,13 @@ function spaltenWahl(f, neu) {
   const H = [["-1", "Keine"]].concat(f.sp.H.map((h, i) => [String(i), h || "Spalte " + (i + 1)])), w = (t, v, g) => feld(t, wahl(H, String(v), { onchange: (e) => { g(+e.target.value); f.auf = 1; neu(); } }));
   return el("div", { class: "raster" }, w("Datum", f.sp.d, (v) => { f.sp.d = v; }), w("Text", f.sp.t.length ? f.sp.t[0] : -1, (v) => { f.sp.t = v < 0 ? [] : [v]; }), w("Betrag", f.sp.a, (v) => { f.sp.a = v; f.sp.aus = f.sp.ein = -1; }));
 }
+/* Geteilte Dateien, die niemand abholt, nicht auf dem Gerät liegen lassen. */
+async function geteiltesAufraeumen() { try { const c = await caches.open("fp-geteilt"); for (const r of await c.keys()) { const a = await c.match(r); if (!(Date.now() - +(a.headers.get("x-zeit") || 0) < 6e5)) await c.delete(r); } } catch (e) { /* nichts da */ } }
 async function geteiltes() {
   if (!new URLSearchParams(location.search).has("geteilt")) return; history.replaceState(null, "", "./");
-  try { const c = await caches.open("fp-geteilt"), L = []; for (const r of await c.keys()) { const a = await c.match(r); L.push(new File([await a.blob()], decodeURIComponent(a.headers.get("x-name") || "Auszug.csv"), { type: a.headers.get("content-type") || "" })); } await caches.delete("fp-geteilt"); const bild = L.filter((f) => /^image\/|pdf$/.test(f.type) || /\.(pdf|png|jpe?g|webp)$/i.test(f.name)), csv = L.filter((f) => !bild.includes(f)); if (bild.length) { U.seite = "portfolio"; malen(); auszugLesen(bild); } else if (csv.length) importLesen(csv); } catch (e) { hinweis("Die geteilte Datei konnte nicht gelesen werden."); }
+  try { const c = await caches.open("fp-geteilt"), L = []; for (const r of await c.keys()) { const a = await c.match(r); L.push(new File([await a.blob()], decodeURIComponent(a.headers.get("x-name") || "Auszug.csv"), { type: a.headers.get("content-type") || "" })); } await caches.delete("fp-geteilt"); const bild = L.filter((f) => /^image\/|pdf$/.test(f.type) || /\.(pdf|png|jpe?g|webp)$/i.test(f.name)), csv = L.filter((f) => !bild.includes(f)); if (!L.length) return; const los = () => { if (bild.length) { U.seite = "portfolio"; malen(); auszugLesen(bild); } else importLesen(csv); };
+    /* Nachfragen, denn auch eine fremde Webseite könnte versuchen, der App eine Datei unterzuschieben. */
+    const D = blatt("Geteilte Datei öffnen?", [L.map((f) => el("p", { class: "gb klein" }, String(f.name).slice(0, 80))), el("p", { class: "leise" }, "Öffne nur Dateien, die du eben selbst geteilt hast.")], knopf("Öffnen", () => { D.close(); los(); }), knopf("Verwerfen", () => D.close(), "leise")); } catch (e) { hinweis("Die geteilte Datei konnte nicht gelesen werden."); }
 }
 
 /* ---------- Depotauszug aus Bild oder PDF ---------- */
@@ -368,7 +402,7 @@ function auszugZeigen(Z, a) {
       el("fieldset", {}, el("legend", {}, a.art === "s3a" ? "Wert in CHF" : "Positionen"), F0.map((f) => f.z)), rest ? el("label", { class: "stand" }, el("span", {}, "Nicht investiert", el("small", {}, "Bisher " + F2(r ? r.w : 0))), rest) : null, el("label", { class: "stand" }, el("span", {}, "Total eingezahlt", el("small", {}, alt ? "Bisher " + F2(alt) : "Bisher unbekannt")), eing),
       el("details", {}, el("summary", {}, "Erkannter Text"), el("pre", { class: "roh" }, Z.slice(0, 200).join("\n")))].filter(Boolean));
   };
-  male(); const D = blatt("Erkannte Werte prüfen", [feld("Gehört zu", w), box], knopf("Werte übernehmen", () => { const o = lesen(); if (typeof o === "string") return hinweis(o); if (!Object.keys(o.werte).length && o.rest === null && !o.eing) return hinweis("Es gibt nichts zu übernehmen."); eintragen(a, K, o); D.close(); sichern(); schnappschuss(); hinweis(a.n + " ist aktualisiert."); }), knopf("Abbrechen", () => D.close(), "leise"));
+  male(); const D = blatt("Erkannte Werte prüfen", [feld("Gehört zu", w), box], knopf("Werte übernehmen", () => { const o = lesen(); if (typeof o === "string") return hinweis(o); if (!Object.keys(o.werte).length && o.rest === null && !o.eing) return hinweis("Es gibt nichts zu übernehmen."); eintragen(a, K, o); D.close(); sichern(); hinweis(a.n + " ist aktualisiert."); }), knopf("Abbrechen", () => D.close(), "leise"));
 }
 
 /* ---------- Seite: Portfolio ---------- */
@@ -399,10 +433,9 @@ function kontoTeil(a, tot) {
 /* ---------- Daueraufträge ---------- */
 function dauerText(a) { const m = R.monat(), jetzt = R.stufe(a.plan, m), n = (a.plan || []).filter((s) => s.ab > m).sort((x, y) => x.ab.localeCompare(y.ab))[0], t = a.tag ? " am " + a.tag + "." : ""; return jetzt ? F(jetzt) + " pro Monat" + t + (n ? ", ab " + mKurz(n.ab) + " " + n.ab.slice(0, 4) + " " + F(n.b) : "") : n ? F(n.b) + " ab " + mName(n.ab) + t : "Kein Dauerauftrag"; }
 function dauerTeil(breite) {
-  const j = String(+R.monat().slice(0, 4) + (+R.monat().slice(5) > 10 ? 1 : 0)), a3 = R.plan3a(S, j), n = R.mPlus(R.monat(), 1);
+  const n = R.mPlus(R.monat(), 1);
   return teil("Daueraufträge", breite, null, S.konten.filter((a) => istAnlage(a) || (a.plan || []).length).sort((x, y) => istAnlage(y) - istAnlage(x)).map((a) => { const L = (a.plan || []).filter((s) => s.ab > n).sort((x, y) => x.ab.localeCompare(y.ab)); return el("button", { type: "button", class: "z", onclick: () => dauerauftrag(a) }, el("span", { class: "zl" }, punkt(a), el("span", {}, a.n, el("small", {}, L.length ? L.slice(0, 3).map((s) => "ab " + mName(s.ab) + ": " + F(s.b)).join(", ") : "keine spätere Änderung geplant"))), el("span", { class: "zr" }, F(R.stufe(a.plan, n)), el("small", {}, a.tag ? "am " + a.tag + "." : "pro Monat"))); }),
-    el("p", { class: "leise" }, "Beträge im " + mName(n) + ". Tippe auf eine Zeile, um den Betrag zu ändern."),
-    a3.max && S.konten.some((a) => a.art === "s3a") ? el("button", { type: "button", class: "z", onclick: max3a }, el("span", { class: "zl" }, el("span", {}, "Säule 3a im Jahr " + j, el("small", { class: a3.s > a3.max + 1 ? "schlecht" : "" }, a3.s > a3.max + 1 ? F2(a3.s - a3.max) + " über dem Maximum" : a3.s < a3.max - 1 ? F(a3.max - a3.s) + " wären noch möglich" : "Maximum genau ausgeschöpft"))), el("span", { class: "zr" }, F(a3.s) + " / " + F(a3.max))) : null);
+    el("p", { class: "leise" }, "Beträge im " + mName(n) + ". Tippe auf eine Zeile, um den Betrag zu ändern."));
 }
 function dauerauftrag(a) {
   const m = R.monat(), jetzt = R.stufe(a.plan, m), n = (a.plan || []).filter((s) => s.ab > m).sort((x, y) => x.ab.localeCompare(y.ab)), b = zahlEin(jetzt || (n[0] || {}).b || null, { placeholder: "0" }), ab = monatEin(jetzt || !n.length ? R.mPlus(m, 1) : n[0].ab), t = zahlEin(a.tag || null, { placeholder: "z. B. 5", maxlength: 2 }), weg = el("input", { type: "checkbox" }), wl = el("label", { class: "haken" }, weg, el("span", {})), info = el("p", { class: "leise" });
@@ -424,7 +457,7 @@ function einzahlung(a) {
     Z.length ? el("fieldset", {}, el("legend", {}, nurKr ? "Gekaufte Menge" : "Gekaufte ganze Anteile"), el("p", { class: "leise" }, nurKr ? "Vorschlag nach aktuellem Kurs. Trage die genaue Menge aus der Abrechnung ein." : "Vorschlag nach deiner Zielaufteilung. Passe ihn an, falls das Depot etwas anderes gekauft hat."), Z.map((z) => el("label", { class: "stand" }, el("span", {}, z.p.n, el("small", {}, kurs(z.p) ? "Kurs " + zf(kurs(z.p), 2) : "kein Kurs")), z.e)), nurKr ? null : zeile("Bleibt nicht investiert", rest)) : el("p", { class: "leise" }, "Der Betrag wird nach der heutigen Aufteilung auf die Positionen verteilt.")], knopf("Einzahlung speichern", () => {
     const x = lies(b); if (!(x > 0) && !(alt > 0)) return hinweis("Trage einen Betrag ein."); if (!/^\d{4}-\d{2}-\d{2}$/.test(d.value) || d.value > R.tag()) return hinweis("Wähle ein Datum bis heute.");
     if (!nurKr && uebrig() < -Math.max(5, topf() * .03)) return hinweis("Die Anteile kosten mehr, als verfügbar ist."); if (nurKr && !Z.some((z) => menge(z) > 0)) return hinweis("Trage die gekaufte Menge ein.");
-    R.einzahlen(a, K, { b: x, d: d.value, n: Object.fromEntries(Z.map((z) => [z.p.id, menge(z)])), rest: nurKr ? 0 : Math.max(0, uebrig()) }); const v = konto(von.value); if (v) v.b = R.rund(v.b - x); D.close(); sichern(); schnappschuss(); hinweis("Einzahlung gespeichert.");
+    R.einzahlen(a, K, { b: x, d: d.value, n: Object.fromEntries(Z.map((z) => [z.p.id, menge(z)])), rest: nurKr ? 0 : Math.max(0, uebrig()) }); const v = konto(von.value); if (v) v.b = R.rund(v.b - x); D.close(); sichern(); hinweis("Einzahlung gespeichert.");
   }));
 }
 function restBearb(a) { const r = R.restVon(a), b = zahlEin(r ? r.w : 0), D = blatt("Nicht investiert bei " + a.n, [el("p", { class: "leise" }, "Geld, das im Depot liegt und für keinen ganzen Anteil gereicht hat."), feld("Betrag in CHF", b)], knopf("Speichern", () => { R.restSetzen(a, lies(b)); D.close(); sichern(); })); }
@@ -442,18 +475,19 @@ function posBearb(a, p) {
 /* ---------- Seite: Zukunft ---------- */
 function sZukunft() {
   if (!S.konten.length) return [teil("Noch keine Konten", "b12", null, profilKnopf())];
-  const an = S.annahmen, o = { r: an.r, jahre: an.jahre, teuerung: an.teuerung, extra: U.extra }, p = R.prognose(S, K, o), n = p.total.length - 1, un = el("p", { class: "leise" }), kw = [el("b", {}), el("b", {}), el("b", { class: "gut" }), el("b", {})], kl = el("span", {});
+  const an = S.annahmen, o = { jahre: an.jahre, teuerung: an.teuerung, extra: U.extra }, p = R.prognose(S, K, o), n = p.total.length - 1, un = el("p", { class: "leise" }), kw = [el("b", {}), el("b", {}), el("b", { class: "gut" }), el("b", {})], kl = el("span", {});
   const Z = p.konten.map((a, i) => ({ a, r: p.reihen[i], e: el("b", {}), q: el("span", {}) })).filter((x) => R.ARTEN[x.a.art].zaehlt && Math.max(...x.r) > 1);
   const zeig = (i) => { kl.textContent = "Vermögen im " + mName(p.monate[i]); schreib(kw[0], F(p.total[i])); schreib(kw[1], F(p.eigen[i])); schreib(kw[2], V(p.total[i] - p.eigen[i])); schreib(kw[3], F(p.total[i] * .04 / 12)); Z.forEach((x) => { schreib(x.e, F(x.r[i])); x.q.textContent = p.total[i] > 0 ? P(x.r[i] / p.total[i] * 100, 0) : ""; }); }; zeig(n);
   un.textContent = "Berühre das Diagramm, um jedes Jahr abzulesen.";
-  const setz = (f) => (v) => { f(v); sichern(); }, enden = [1, 3, 5, 10, 20, 39].map((j) => ({ j, w: [2, 5, 8].map((r) => R.prognose(S, K, { ...o, r, jahre: j }).total.pop()) })), ex = el("input", { type: "range", min: -500, max: 1500, step: 50, value: U.extra, "aria-label": "Mehr oder weniger sparen pro Monat" }), exT = el("b", {}, V(U.extra)); ex.addEventListener("input", () => { schreib(exT, V(+ex.value)); }); ex.addEventListener("change", () => { U.extra = +ex.value; malen(); });
-  return [el("div", { class: "kpis" }, el("div", { class: "kpi" }, kl, kw[0], el("small", {}, an.r + " % Rendite pro Jahr")), el("div", { class: "kpi" }, el("span", {}, "Eigenes Geld"), kw[1]), el("div", { class: "kpi" }, el("span", {}, "Rendite"), kw[2]), el("div", { class: "kpi" }, el("span", {}, "4 % davon pro Monat"), kw[3], el("small", {}, "Faustregel für Entnahmen"))),
+  const setz = (f) => (v) => { f(v); sichern(); }, enden = [1, 3, 5, 10, 20, 39].map((j) => ({ j, w: [-3, 0, 3].map((plus) => R.prognose(S, K, { ...o, plus, jahre: j }).total.pop()) })), ex = el("input", { type: "range", min: -500, max: 1500, step: 50, value: U.extra, "aria-label": "Mehr oder weniger sparen pro Monat" }), exT = el("b", {}, V(U.extra)); ex.addEventListener("input", () => { schreib(exT, V(+ex.value)); }); ex.addEventListener("change", () => { U.extra = +ex.value; malen(); });
+  return [el("div", { class: "kpis" }, el("div", { class: "kpi" }, kl, kw[0], el("small", {}, "mit deinen Renditen")), el("div", { class: "kpi" }, el("span", {}, "Eigenes Geld"), kw[1]), el("div", { class: "kpi" }, el("span", {}, "Rendite"), kw[2]), el("div", { class: "kpi" }, el("span", {}, "4 % davon pro Monat"), kw[3], el("small", {}, "Faustregel für Entnahmen"))),
     el("div", { class: "raster" },
       teil("Prognose", "b8", segmente([5, 10, 20, 39].map((j) => [j, j + " J."]), an.jahre, setz((j) => { an.jahre = j; })), un, schichten(p, zeig)),
-      el("div", { class: "stapel b4" }, teil("Annahmen", "", null, el("span", { class: "fl" }, "Rendite pro Jahr auf Depot und Säule 3a"), segmente([[2, "2 %"], [5, "5 %"], [8, "8 %"]], an.r, setz((r) => { an.r = r; })), el("span", { class: "fl" }, "Kaufkraft"), segmente([[0, "Ohne Teuerung"], [1, "1 % Teuerung"]], an.teuerung, setz((t) => { an.teuerung = t; })), el("label", { class: "regler" }, el("span", {}, "Monatlich mehr oder weniger sparen ", exT), ex)),
+      el("div", { class: "stapel b4" }, teil("Annahmen", "", null, el("span", { class: "fl" }, "Erwartete Rendite pro Jahr"), anlagen().map((a) => el("label", { class: "stand rend" }, el("span", {}, punkt(a), a.n), el("span", { class: "pe" }, ein({ inputmode: "text", class: "zahl", maxlength: 6, value: String(R.renditeVon(a, S)), "aria-label": "Rendite " + a.n + " in Prozent", onchange: (e) => { const v = parseFloat(e.target.value.replace(",", ".").replace(/[−–]/, "-")); if (!isFinite(v) || v < -50 || v > 50) { e.target.value = String(R.renditeVon(a, S)); return hinweis("Trage einen Wert zwischen -50 und 50 ein."); } a.r = Math.round(v * 100) / 100; sichern(); } }), "%"))), el("p", { class: "leise" }, "Zum Vergleich: Weltweite Aktien brachten langfristig oft 5 bis 7 Prozent pro Jahr, mit starken Schwankungen. Für Bitcoin gibt es keinen verlässlichen Wert."), el("span", { class: "fl" }, "Kaufkraft"), segmente([[0, "Ohne Teuerung"], [1, "1 % Teuerung"]], an.teuerung, setz((t) => { an.teuerung = t; })), el("label", { class: "regler" }, el("span", {}, "Monatlich mehr oder weniger sparen ", exT), ex)),
         teil("Zusammensetzung", "", null, Z.map((x) => el("div", { class: "lz" }, punkt(x.a), el("span", { class: "ln" }, x.a.n), x.q, x.e)))),
-      teil("Szenarien", "b6", null, el("div", { class: "tw" }, el("table", {}, el("thead", {}, el("tr", {}, ["Zeit", "2 %", "5 %", "8 %"].map((t) => el("th", { scope: "col" }, t)))), el("tbody", {}, enden.map((x) => el("tr", {}, el("th", { scope: "row" }, x.j === 1 ? "1 Jahr" : x.j + " Jahre"), x.w.map((w) => el("td", {}, F(w)))))))), el("p", { class: "leise" }, "Eine Rechnung, keine Vorhersage. Börsen schwanken stark, einzelne Jahre können deutlich im Minus liegen. Krypto zählt ohne Rendite, die Pensionskasse fehlt.")),
-      teil("Ziele", "b6", knopf("Hinzufügen", () => zielBearb(null), "mini"), S.ziele.slice().sort((x, y) => (x.bis || "9").localeCompare(y.bis || "9")).map((z) => { const x = R.zielStand(S, K, z), a = konto(z.konto); return el("button", { type: "button", class: "zz", onclick: () => zielBearb(z) }, el("span", { class: "bgk" }, el("b", {}, z.n), el("span", { class: "bgz" }, F(x ? x.w : 0) + " / " + F(z.b))), balken(x && z.b ? Math.min(100, x.w / z.b * 100) : 0), !x ? el("small", {}, "Konto fehlt") : zielText(x, z, a)); }), !S.ziele.length ? el("p", { class: "leise" }, "Zum Beispiel ein Notgroschen von drei Monatsausgaben.") : null),
+      teil("Szenarien", "b6", null, el("div", { class: "tw" }, el("table", {}, el("thead", {}, el("tr", {}, ["Zeit", "3 % tiefer", "Deine Annahme", "3 % höher"].map((t) => el("th", { scope: "col" }, t)))), el("tbody", {}, enden.map((x) => el("tr", {}, el("th", { scope: "row" }, x.j === 1 ? "1 Jahr" : x.j + " Jahre"), x.w.map((w) => el("td", {}, F(w)))))))), el("p", { class: "leise" }, "Eine Rechnung, keine Vorhersage. Börsen schwanken stark, einzelne Jahre können deutlich im Minus liegen. Die Pensionskasse fehlt.")),
+      saeule3aTeil("b6"),
+      zieleTeil("b12"),
       steuerTeil("b6"),
       dauerTeil("b6"),
       teil("Lohn und einmalige Vorgänge", "b6", knopf("Vorgang hinzufügen", () => einmalBearb(null), "mini"), zeile(el("span", {}, "Nettolohn", stufenText(S.lohn)), F(R.stufe(S.lohn, R.mPlus(R.monat(), 1))), { onclick: lohnBearb }), S.einmal.slice().sort((x, y) => x.m.localeCompare(y.m)).map((e) => zeile(el("span", {}, e.n || "Vorgang", el("small", {}, mName(e.m) + ", " + ((konto(e.von) || {}).n || "von aussen") + " an " + ((konto(e.nach) || {}).n || "Ausgabe"))), F(e.b), { onclick: () => einmalBearb(e) }))))];
@@ -467,32 +501,48 @@ function stufenFeld(L, titel) {
 const monatEin = (v) => el("input", { type: "month", value: v });
 function lohnBearb() { const s = stufenFeld(S.lohn, "Nettolohn pro Monat"), D = blatt("Lohn", s.box, knopf("Speichern", () => { S.lohn = s.wert(); D.close(); sichern(); })); }
 function max3a() { const m = zahlEin(S.max3a.max), n = zahlEin(S.max3a.neben), D = blatt("Säule 3a", [feld("Maximalbetrag pro Jahr", m), feld("Davon an andere 3a-Verträge", n, "Zum Beispiel die Prämie der Risikoversicherung.")], knopf("Speichern", () => { S.max3a = { max: Math.max(0, lies(m)), neben: Math.max(0, lies(n)) }; D.close(); sichern(); })); }
-function zielText(x, z, a) {
-  if (x.da) return el("small", { class: "gut" }, "Erreicht");
-  if (!z.bis) return el("small", {}, x.m ? "Mit deinem Dauerauftrag im " + mName(x.m) + " erreicht. Kein Termin gesetzt." : "Mit dem heutigen Dauerauftrag nicht erreicht. Kein Termin gesetzt.");
-  if (x.vorbei) return el("small", { class: "schlecht" }, "Termin " + mName(z.bis) + " ist erreicht, es fehlen " + F(z.b - x.w) + ".");
-  const fehlt = x.noetig - x.geplant; return [el("span", { class: "zielm" }, el("b", {}, F(x.noetig)), " pro Monat auf " + a.n + " bis " + mName(z.bis)), el("small", { class: fehlt > 1 ? "schlecht" : "gut" }, fehlt > 1 ? "Dein Dauerauftrag bringt im Schnitt " + F(x.geplant) + ". Es fehlen " + F(fehlt) + " pro Monat." : "Dein Dauerauftrag reicht dafür.")];
+const VORLAGEN = ["Notgroschen", "Steuern", "Ferien", "Wohnung", "Auto", "Hausbau"];
+function zieleTeil(breite) {
+  const L = S.ziele.slice().sort((x, y) => (x.bis || "9").localeCompare(y.bis || "9")).map((z) => ({ z, x: R.zielStand(S, K, z) })), tot = R.zieleTotal(S, K);
+  return teil("Sparziele", breite, knopf("Ziel hinzufügen", () => zielBearb(null), "mini gelb"), !L.length ? el("p", { class: "leise" }, "Zum Beispiel Notgroschen, Ferien, Wohnung oder Hausbau. Du siehst dann, wie viel du pro Monat sparen musst.") : [tot > 0 ? el("div", { class: "paar" }, el("b", {}, F(tot)), el("span", {}, "pro Monat für alle Ziele mit Termin")) : null, el("div", { class: "ziele" }, L.map(({ z, x }) => el("button", { type: "button", class: "zk", onclick: () => zielBearb(z) },
+    el("span", { class: "bgk" }, el("b", {}, z.n), el("span", { class: "bgz" }, z.bis ? "bis " + mName(z.bis) : "ohne Termin")), el("span", { class: "zkw" }, el("b", {}, F(x ? x.w : 0)), " von " + F(z.b), el("em", {}, P(x && z.b ? Math.min(100, x.w / z.b * 100) : 0, 0))), balken(x && z.b ? Math.min(100, x.w / z.b * 100) : 0), x ? zielInfo(x, z) : el("small", { class: "schlecht" }, "Das Konto fehlt. Tippe, um eines zu wählen."))))]);
+}
+function zielInfo(x, z) {
+  const T1 = x.teile, o = [];
+  if (x.da) o.push(el("small", { class: "gut" }, "Erreicht")); else if (x.vorbei) o.push(el("small", { class: "schlecht" }, "Der Termin ist erreicht, es fehlen " + F(z.b - x.w)));
+  else if (z.bis) o.push(el("span", { class: "zielm" }, el("b", {}, F(x.noetig)), " pro Monat sparen, noch " + x.n + (x.n === 1 ? " Monat" : " Monate")));
+  else o.push(el("small", {}, x.m ? "Mit deinem Dauerauftrag im " + mName(x.m) + " erreicht" : "Mit den heutigen Daueraufträgen nicht erreicht"));
+  o.push(el("span", { class: "zt" }, el("span", { class: "ztk" }, el("span", {}, "Konto"), el("span", {}, "Bereit"), z.bis ? el("span", {}, "Pro Monat") : null, z.bis ? el("span", {}, "Soll am Stichtag") : null), T1.map((t) => el("span", { class: z.bis ? "" : "kurz" }, el("span", {}, punkt(t.a), t.a.n), el("span", {}, F(t.w) + " / " + F(t.ziel)), z.bis ? el("span", {}, F(t.noetig)) : null, z.bis ? el("span", {}, F(t.stand)) : null))));
+  if (z.bis && !x.da && !x.vorbei) o.push(el("small", { class: x.fehlt > 1 ? "schlecht" : "gut" }, x.fehlt > 1 ? "Deine Daueraufträge auf diese Konten sind im Schnitt " + F(x.fehlt) + " pro Monat zu tief" : "Deine Daueraufträge reichen dafür"));
+  if (T1.some((t) => t.andere) && z.bis) o.push(el("small", {}, "«Soll am Stichtag» ist der nötige Kontostand, inklusive deiner anderen Ziele auf dem Konto"));
+  return o;
 }
 function zielBearb(z) {
-  const neu = !z; z = z || { id: neuId("z"), n: "", konto: (S.konten.find((a) => a.art === "bar") || S.konten[0] || {}).id || "", b: 0, bis: R.mPlus(R.monat(), 12) };
-  const n = ein({ value: z.n, placeholder: "z. B. Ferien" }), k = wahl(S.konten.map((a) => [a.id, a.n]), z.konto), b = zahlEin(z.b || null), bis = el("input", { type: "month", value: z.bis || "", min: R.mPlus(R.monat(), 1) }), erg = el("div", { class: "datei" }), da = el("input", { type: "checkbox" }), dl = el("label", { class: "haken" }, da, el("span", {}, "Dauerauftrag automatisch darauf einstellen"));
-  const probe = () => ({ ...z, konto: k.value, b: Math.max(0, lies(b)), bis: /^\d{4}-\d{2}$/.test(bis.value) ? bis.value : "" }), rechne = () => { const q = probe(), x = q.b > 0 && konto(q.konto) ? R.zielStand({ ...S, ziele: S.ziele.filter((y) => y.id !== z.id).concat(q) }, K, q) : null; erg.hidden = !x; dl.hidden = !x || !q.bis || x.vorbei || x.da || Math.abs(x.noetig - x.geplant) < 1; if (!x) return; erg.replaceChildren(...[zielText(x, q, konto(q.konto)), x.einmal && !x.da ? el("small", {}, "Geplante einmalige Vorgänge auf diesem Konto (" + V(x.einmal) + ") sind berücksichtigt.") : null, S.ziele.some((y) => y.id !== z.id && y.konto === q.konto) ? el("small", {}, "Das Guthaben wird mit deinen anderen Zielen auf diesem Konto geteilt.") : null].flat().filter(Boolean)); };
-  [k, b, bis].forEach((e) => e.addEventListener("input", rechne)); rechne();
-  const D = blatt(neu ? "Ziel hinzufügen" : "Ziel ändern", [feld("Name", n), feld("Zielbetrag in CHF", b), feld("Erreichen bis", bis), feld("Konto, auf dem du sparst", k), erg, dl], knopf("Speichern", () => {
-    const q = probe(); if (!(q.b > 0)) return hinweis("Trage einen Zielbetrag ein."); if (q.bis && q.bis <= R.monat() && q.bis !== z.bis) return hinweis("Wähle einen Monat in der Zukunft."); Object.assign(z, q, { n: n.value.trim() || "Ziel" }); if (neu) S.ziele.push(z);
-    if (!dl.hidden && da.checked) { const a = konto(z.konto), x = R.zielStand(S, K, z); a.plan = R.planFuerZiel(a.plan, z.bis, x.noetig); } D.close(); sichern(); hinweis("Ziel gespeichert.");
+  const neu = !z, erstes = (S.konten.find((a) => a.art === "bar") || S.konten[0] || {}).id || ""; z = z || { id: neuId("z"), n: "", konto: erstes, teile: [{ k: erstes, p: 100 }], b: 0, bis: R.mPlus(R.monat(), 12) };
+  const n = ein({ value: z.n, placeholder: "z. B. Ferien" }), b = zahlEin(z.b || null), bis = el("input", { type: "month", value: z.bis || "", min: R.mPlus(R.monat(), 1) }), erg = el("div", { class: "datei" }), da = el("input", { type: "checkbox" }), dl = el("label", { class: "haken" }, da, el("span", {}, "Daueraufträge so erhöhen, dass alle Ziele auf diesen Konten aufgehen"));
+  let Z = z.teile.map((t) => ({ ...t })), hand = !neu && Z.length > 1; const box = el("div", {}), gleich = () => { const g = Math.floor(100 / Z.length); Z.forEach((t, i) => { t.p = i ? g : 100 - g * (Z.length - 1); }); };
+  const probe = () => ({ ...z, konto: (Z[0] || {}).k || "", teile: Z.filter((t) => t.k && t.p > 0).map((t) => ({ ...t })), b: Math.max(0, lies(b)), bis: /^\d{4}-\d{2}$/.test(bis.value) ? bis.value : "" });
+  const rechne = () => { const q = probe(), x = q.b > 0 && q.teile.length ? R.zielStand({ ...S, ziele: S.ziele.filter((y) => y.id !== z.id).concat(q) }, K, q) : null; erg.hidden = !x; dl.hidden = !x || !(x.fehlt > 1); if (x) erg.replaceChildren(...[zielInfo(x, q), x.teile.filter((t) => t.einmal).map((t) => el("small", {}, "Geplante einmalige Vorgänge auf " + t.a.n + " (" + V(t.einmal) + ") sind berücksichtigt.")), x.teile.some((t) => istAnlage(t.a)) ? el("small", {}, "Anlagen schwanken im Wert. Die App rechnet hier ohne Rendite.") : null].flat(9).filter(Boolean)); };
+  const male = () => { box.replaceChildren(...S.konten.map((a) => { const t = Z.find((x) => x.k === a.id), c = el("input", { type: "checkbox", checked: !!t, onchange: () => { if (t) { if (Z.length === 1) { c.checked = true; return hinweis("Mindestens ein Konto muss gewählt sein."); } Z = Z.filter((x) => x !== t); } else Z.push({ k: a.id, p: 0 }); if (!hand || !t) gleich(); hand = false; male(); rechne(); } }); return el("div", { class: "zw" }, el("label", {}, c, punkt(a), el("span", {}, a.n, el("small", {}, F(R.kontoWert(a, K))))), t && Z.length > 1 ? el("span", { class: "pe" }, ein({ inputmode: "decimal", class: "zahl", maxlength: 5, value: String(Math.round(t.p * 10) / 10), "aria-label": "Anteil " + a.n + " in Prozent", "data-k": a.id, oninput: (e) => { t.p = Math.min(100 - (Z.length - 1), Math.max(0, lies(e.target))); hand = true; const andere = Z.filter((x) => x !== t), su = andere.reduce((q, x) => q + x.p, 0) || 1; let rest = 100 - t.p; andere.forEach((x, i) => { x.p = i === andere.length - 1 ? Math.round(rest * 10) / 10 : Math.round(x.p / su * (100 - t.p) * 10) / 10; rest -= x.p; const f = box.querySelector(`[data-k="${CSS.escape(x.k)}"]`); if (f) f.value = String(x.p); }); rechne(); } }), "%") : null); }), ...(Z.length > 1 ? [el("div", { class: "kn" }, knopf("Gleich verteilen", () => { gleich(); hand = false; male(); rechne(); }, "leise klein"), knopf("Nach Guthaben verteilen", () => { const w = Z.map((t) => Math.max(0, R.kontoWert(konto(t.k), K))), s = w.reduce((q, x) => q + x, 0); if (!s) return hinweis("Auf diesen Konten liegt noch kein Geld."); Z.forEach((t, i) => { t.p = Math.max(1, Math.round(w[i] / s * 100)); }); hand = true; male(); rechne(); }, "leise klein"))] : [])); };
+  const vor = neu ? el("div", { class: "chips" }, VORLAGEN.map((t) => el("button", { type: "button", onclick: () => { n.value = t; const a = S.konten.find((k) => k.art === (t === "Steuern" ? "steuer" : "bar")); if (t === "Steuern" && S.steuer.b > 0) { b.value = lesbar(S.steuer.b); bis.value = S.steuer.j + "-12"; } if (t === "Notgroschen") bis.value = ""; if (a) { Z = [{ k: a.id, p: 100 }]; male(); } rechne(); } }, t))) : null;
+  [b, bis].forEach((e) => e.addEventListener("input", rechne)); male(); rechne();
+  const D = blatt(neu ? "Sparziel hinzufügen" : "Sparziel ändern", [vor, feld("Name", n), feld("Zielbetrag in CHF", b), feld("Erreichen bis", bis, "Leer lassen, wenn es keinen Termin gibt."), el("fieldset", {}, el("legend", {}, "Hier sparst du das Geld an"), el("p", { class: "leise" }, "Du kannst mehrere Konten wählen."), box), erg, dl], knopf("Speichern", () => {
+    const q = probe(); if (!(q.b > 0)) return hinweis("Trage einen Zielbetrag ein."); if (!q.teile.length) return hinweis("Wähle mindestens ein Konto."); if (q.bis && q.bis <= R.monat() && q.bis !== z.bis) return hinweis("Wähle einen Monat in der Zukunft."); Object.assign(z, q, { n: n.value.trim() || "Ziel" }); if (neu) S.ziele.push(z);
+    let zuviel = false; if (!dl.hidden && da.checked) z.teile.forEach((t) => { const a = konto(t.k); if (!a) return; const alt = a.plan, J = [0, 1, 2, 3].map((q) => String(+R.monat().slice(0, 4) + q)), vor = J.map((q) => R.plan3a(S, q).s); a.plan = R.planFuerZiele(S, K, a);
+      /* Die Säule 3a nie über das erlaubte Maximum heben. */
+      if (a.art === "s3a" && S.max3a.max && J.some((q, i) => { const x = R.plan3a(S, q); return x.s > x.max + 1 && x.s > vor[i] + .5; })) { a.plan = alt; zuviel = true; } }); D.close(); sichern(); hinweis(zuviel ? "Ziel gespeichert. Die Säule 3a blieb unverändert, sonst wäre sie über dem Maximum." : "Ziel gespeichert.");
   }), neu ? null : knopf("Löschen", () => { S.ziele = S.ziele.filter((x) => x !== z); D.close(); sichern(); }, "leise rotschrift"));
 }
 function einmalBearb(e) { const neu = !e; e = e || { id: neuId("e"), m: R.mPlus(R.monat(), 1), n: "", b: 0, von: "", nach: "" }; const K0 = S.konten.map((a) => [a.id, a.n]), n = ein({ value: e.n }), m = monatEin(e.m), b = zahlEin(e.b || null), v = wahl([["", "Von aussen (z. B. Bonus)"]].concat(K0), e.von), z = wahl([["", "Ausgabe"]].concat(K0), e.nach), D = blatt(neu ? "Einmaliger Vorgang" : "Vorgang ändern", [feld("Bezeichnung", n), feld("Monat", m), feld("Betrag in CHF", b), feld("Von", v), feld("Nach", z)], knopf("Speichern", () => { if (!(lies(b) > 0) || !/^\d{4}-\d{2}$/.test(m.value) || (!v.value && !z.value)) return hinweis("Trage Monat, Betrag und mindestens ein Konto ein."); Object.assign(e, { n: n.value.trim(), m: m.value, b: lies(b), von: v.value, nach: z.value }); if (neu) S.einmal.push(e); D.close(); sichern(); }), neu ? null : knopf("Löschen", () => { S.einmal = S.einmal.filter((x) => x !== e); D.close(); sichern(); }, "leise rotschrift")); }
 
 /* ---------- Konten und Budgets ändern ---------- */
 function kontoStaende() {
-  const L = [], g = S.konten.map((a) => {
-    if (!istAnlage(a)) { const e = zahlEin(a.b); L.push(() => { a.b = lies(e, a.b); a.d = R.tag(); }); return el("label", { class: "stand" }, el("span", {}, punkt(a), a.n), e); }
+  const dt = el("input", { type: "date", value: R.tag(), max: R.tag(), min: S.start }), L = [], g = S.konten.map((a) => {
+    if (!istAnlage(a)) { const e = zahlEin(a.b); dt.addEventListener("input", () => { if (/^\d{4}-\d{2}-\d{2}$/.test(dt.value)) e.value = lesbar(dt.value === R.tag() ? a.b : R.kontoAm(a, K, dt.value, S.start)); }); L.push((d) => { R.standNachtragen(a, d, lies(e, a.b)); }); return el("label", { class: "stand" }, el("span", {}, punkt(a), a.n), e); }
     const P0 = a.pos.filter((p) => !R.istRest(p) && p.stk === null); if (!P0.length) return null;
-    return el("fieldset", {}, el("legend", {}, punkt(a), a.n), P0.map((p) => { const e = zahlEin(R.rund(R.posWert(p, K))), v0 = e.value; L.push(() => { if (e.value !== v0) { p.w = Math.max(0, lies(e, p.w)); p.d = R.tag(); } }); return el("label", { class: "stand" }, el("span", {}, p.n), e); }));
+    const fs = el("fieldset", {}, el("legend", {}, punkt(a), a.n), P0.map((p) => { const e = zahlEin(R.rund(R.posWert(p, K))), v0 = e.value; L.push((d) => { if (d === R.tag() && e.value !== v0) { p.w = Math.max(0, lies(e, p.w)); p.d = R.tag(); } }); return el("label", { class: "stand" }, el("span", {}, p.n), e); })); dt.addEventListener("input", () => { fs.hidden = dt.value !== R.tag(); }); return fs;
   });
-  const D = blatt("Kontostände aktualisieren", [el("p", { class: "leise" }, "Trage ein, was heute auf deinen Konten steht. Einmal im Monat genügt."), g], knopf("Stände speichern", () => { L.forEach((f) => f()); D.close(); sichern(); schnappschuss(); hinweis("Kontostände gespeichert."); }));
+  const D = blatt("Kontostände aktualisieren", [el("p", { class: "leise" }, "Trage ein, was auf deinen Konten steht. Einmal im Monat genügt. Mit einem früheren Datum trägst du alte Stände nach."), feld("Stand vom", dt), g], knopf("Stände speichern", () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(dt.value) || dt.value > R.tag()) return hinweis("Wähle ein Datum bis heute."); L.forEach((f) => f(dt.value)); D.close(); sichern(); hinweis("Kontostände gespeichert."); }));
 }
 /* Ein Fenster für jedes Konto: Bezeichnung, Farbe, Stand, Dauerauftrag, Positionen. */
 function kontoBearb(a, vorgabe) {
@@ -507,7 +557,7 @@ function kontoBearb(a, vorgabe) {
     if (istAnlage(a)) { a.pos = a.pos || []; if (neu && a.art === "btc") a.pos.push({ id: neuId("p"), n: "Bitcoin", k: "btc", stk: 0, w: 0, d: R.tag(), soll: 0, einst: 0, ek: 0, seit: R.tag(), kf: [] }); const x = lies(e, -1), W = pos.map((p) => R.posWert(p, K)), s = W.reduce((q, v) => q + v, 0); if (!neu && x >= 0 && R.rund(x) !== R.rund(e0) && s > 0) pos.forEach((p, i) => { p.einst = R.rund(x * W[i] / s); }); }
     else { const w = lies(b, a.b); if (w !== a.b || neu) { a.b = w; a.d = R.tag(); } a.zins = Math.max(0, lies(z)); }
     if (neu) S.konten.push(a); R.farbenVergeben(S); D.close(); sichern(); hinweis("Konto gespeichert."); if (neu && istAnlage(a) && !a.pos.length) posBearb(a, null);
-  }), neu ? null : knopf("Konto löschen", () => { D.close(); frage("Konto löschen?", "«" + a.n + "» mit allen Positionen, Zielen und geplanten Vorgängen wird gelöscht.", "Löschen", () => { S.konten = S.konten.filter((x) => x !== a); S.ziele = S.ziele.filter((x) => x.konto !== a.id); S.einmal = S.einmal.filter((x) => x.von !== a.id && x.nach !== a.id); sichern(); }); }, "leise rotschrift"));
+  }), neu ? null : knopf("Konto löschen", () => { D.close(); frage("Konto löschen?", "«" + a.n + "» mit allen Positionen und geplanten Vorgängen wird gelöscht. Ziele, die nur auf diesem Konto liegen, auch.", "Löschen", () => { S.konten = S.konten.filter((x) => x !== a); S.ziele.forEach((z) => { z.teile = z.teile.filter((t) => t.k !== a.id); if (z.teile.length) z.konto = z.teile[0].k; }); S.ziele = S.ziele.filter((z) => z.teile.length); S.einmal = S.einmal.filter((x) => x.von !== a.id && x.nach !== a.id); sichern(); }); }, "leise rotschrift"));
 }
 function budgetBearb(b) {
   const neu = !b, m = U.m; b = b || { id: neuId("b"), n: "", soll: [], nb: 0, reserve: 0, subs: [] };
@@ -524,15 +574,30 @@ function sMehr() {
   const th = lese("fp_thema") || "dark", sp = lese("fp_sperre") || "10080", regeln = Object.keys(S.regeln).length, subs = R.subsVon(S), nm = (c) => { const b = subs[c]; return b ? b.subs.find((s) => s.id === c).n : { umb: "Umbuchung", ein: "Einnahme", lohn: "Lohn" }[c] || "gelöscht"; };
   return [el("div", { class: "raster" },
     teil("Sicherheit", "b6", null, feld("Automatisch abmelden, wenn die App nicht benutzt wird", wahl([["15", "nach 15 Minuten"], ["1440", "nach 1 Tag"], ["10080", "nach 7 Tagen"], ["0", "nie"]], sp, { onchange: (e) => { merke("fp_sperre", e.target.value); hinweis("Gilt für dieses Gerät."); } })), el("p", { class: "leise" }, "Beim Abmelden löscht die App alle Finanzdaten von diesem Gerät. In deinem Konto bleiben sie erhalten."), el("div", { class: "kn" }, knopf("Abmelden", abmelden))),
+    altDaten ? teil("Alte Daten", "b6", null, el("p", { class: "leise" }, "Aus der Version 14 und älter liegt noch eine Kopie deiner damaligen Daten in Firebase. Die neue App braucht sie nicht."), el("div", { class: "kn" }, knopf("Alte Kopie löschen", () => frage("Alte Kopie löschen?", "Die Daten der App bis Version 14 werden endgültig gelöscht. Deine heutigen Daten bleiben.", "Endgültig löschen", () => { FB.loeschen(uid, "main").then(() => { altDaten = false; malen(); hinweis("Alte Kopie gelöscht."); }).catch(() => hinweis("Das Löschen hat nicht geklappt.")); }), "leise rotschrift"))) : null,
     teil("Darstellung", "b6", null, segmente([["dark", "Dunkel"], ["light", "Hell"], ["auto", "Wie das Gerät"]], th, (v) => { merke("fp_thema", v); thema(); malen(); }), zeile(el("span", {}, "Beginn der Entwicklung", el("small", {}, "Vorher zeigt die App keinen Verlauf")), tName(S.start), { onclick: startBearb })),
     teil("Gelernte Zuordnungen", "b6", null, regeln ? el("details", {}, el("summary", {}, regeln === 1 ? "1 Händler" : regeln + " Händler"), Object.keys(S.regeln).sort().map((k) => zeile(el("span", {}, k, el("small", {}, nm(S.regeln[k]))), "entfernen", { onclick: () => { delete S.regeln[k]; sichern(); } }))) : el("p", { class: "leise" }, "Wenn du eine Buchung umsortierst, merkt sich die App den Händler hier.")),
-    teil("Daten", "b6", null, el("p", { class: "leise" }, "Die Sicherung ist nicht verschlüsselt. Bewahre sie an einem sicheren Ort auf und lade sie nie bei GitHub hoch."), el("div", { class: "kn" }, knopf("Sicherung herunterladen", () => herunterladen("Finanzplaner-Sicherung-" + R.tag() + ".json", JSON.stringify({ art: "finanzplaner", v: 1, ...S, buchungen: T }, null, 1)), "leise"), dateiKnopf("Profil oder Sicherung laden", ".json,application/json", profilLaden, "leise"), knopf("Alle Daten löschen", () => frage("Alle Daten löschen?", "Konten, Budgets und alle Buchungen werden endgültig gelöscht. Lade vorher eine Sicherung herunter, wenn du sie behalten willst.", "Endgültig löschen", () => { const M = Object.keys(T); M.forEach((m) => { T[m] = []; }); S = R.pruefen(STANDARD); vorbereiten(); beides(...M); hinweis("Alle Daten gelöscht."); }), "leise rotschrift"))))];
+    teil("Daten", "b6", null, el("p", { class: "leise" }, "Die Sicherung enthält alle Beträge. Du kannst sie mit einem Passwort schützen. Lade sie nie bei GitHub hoch."), el("div", { class: "kn" }, knopf("Sicherung herunterladen", sicherungLaden, "leise"), dateiKnopf("Profil oder Sicherung laden", ".json,application/json", profilLaden, "leise"), knopf("Alle Daten löschen", () => frage("Alle Daten löschen?", "Konten, Budgets und alle Buchungen werden endgültig gelöscht. Lade vorher eine Sicherung herunter, wenn du sie behalten willst.", "Endgültig löschen", () => { const M = Object.keys(T); M.forEach((m) => { T[m] = []; }); S = R.pruefen(STANDARD); vorbereiten(); beides(...M); FB.loeschen(uid, "main").catch(() => {}); hinweis("Alle Daten gelöscht."); }), "leise rotschrift"))))];
+}
+/* Sicherung, auf Wunsch verschlüsselt (AES-256, Schlüssel aus dem Passwort mit 600'000 Runden PBKDF2). */
+const b64 = (u) => { let s = ""; new Uint8Array(u).forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); }, unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+async function schluesselAus(pw, salz) { return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salz, iterations: 600000 }, await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]), { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); }
+const pwEin = () => ein({ type: "password", autocomplete: "new-password", maxlength: 200 });
+function sicherungLaden() {
+  const a = pwEin(), b = pwEin(), D = blatt("Sicherung herunterladen", [el("p", {}, "Ohne Passwort kann jeder die Datei lesen, der sie in die Hände bekommt."), feld("Passwort (freiwillig)", a, "Mindestens 10 Zeichen. Nimm nicht das Passwort deiner Anmeldung."), feld("Passwort wiederholen", b), el("p", { class: "leise" }, "Vergisst du dieses Passwort, lässt sich die Datei nicht mehr öffnen. Deine Daten in der App bleiben davon unberührt.")], knopf("Herunterladen", async () => {
+    const pw = a.value; if (pw && pw.length < 10) return hinweis("Das Passwort braucht mindestens 10 Zeichen."); if (pw !== b.value) return hinweis("Die beiden Passwörter sind verschieden.");
+    let t = JSON.stringify({ art: "finanzplaner", v: 1, ...S, buchungen: T }, null, 1); if (pw) { const salz = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)); t = JSON.stringify({ art: "finanzplaner-geschuetzt", v: 1, salz: b64(salz), iv: b64(iv), daten: b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await schluesselAus(pw, salz), new TextEncoder().encode(t))) }); }
+    herunterladen("Finanzplaner-Sicherung-" + R.tag() + (pw ? "-geschuetzt" : "") + ".json", t); D.close();
+  }));
+}
+function geschuetztOeffnen(o) {
+  const a = ein({ type: "password", autocomplete: "off", maxlength: 200 }), D = blatt("Geschützte Sicherung", feld("Passwort der Sicherung", a), knopf("Öffnen", async () => { let t; try { t = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(o.iv) }, await schluesselAus(a.value, unb64(o.salz)), unb64(o.daten))); } catch (e) { return hinweis("Das Passwort stimmt nicht oder die Datei ist beschädigt."); } D.close(); profilLaden([new Blob([t])]); }));
 }
 async function profilLaden([f]) {
-  let o; try { if (f.size > 1e7) throw 0; o = JSON.parse(await f.text()); if (!o || o.art !== "finanzplaner") throw 0; } catch (e) { return hinweis("Das ist kein Profil dieser App."); }
+  let o; try { if (f.size > 1.5e7) throw 0; o = JSON.parse(await f.text()); if (o && o.art === "finanzplaner-geschuetzt") return geschuetztOeffnen(o); if (!o || o.art !== "finanzplaner") throw 0; } catch (e) { return hinweis("Das ist kein Profil dieser App."); }
   const neu = R.pruefen(o), B = {}; if (!neu.budgets.length) neu.budgets = R.pruefen(STANDARD).budgets;
   if (o.buchungen && typeof o.buchungen === "object") Object.keys(o.buchungen).slice(0, 600).forEach((m) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) B[m] = R.txPruefen(o.buchungen[m]).filter((x) => x.d.startsWith(m)); });
-  const los = () => { const alt = Object.keys(T); if (o.buchungen) { alt.forEach((m) => { T[m] = []; }); Object.assign(T, B); } S = neu; vorbereiten(); beides(...(o.buchungen ? new Set([...alt, ...Object.keys(B)]) : [])); offenHaupt = true; U.seite = "start"; malen(); schnappschuss(); hinweis("Daten geladen."); };
+  const los = () => { const alt = Object.keys(T); if (o.buchungen) { alt.forEach((m) => { T[m] = []; }); Object.assign(T, B); } S = neu; vorbereiten(); beides(...(o.buchungen ? new Set([...alt, ...Object.keys(B)]) : [])); offenHaupt = true; U.seite = "start"; malen(); hinweis("Daten geladen."); };
   if (S && S.konten.length) frage("Bestehende Daten ersetzen?", "Konten, Budgets und Sparplan werden durch die Datei ersetzt." + (o.buchungen ? " Auch alle Buchungen." : " Deine Buchungen bleiben."), "Ersetzen", los); else los();
 }
 
@@ -557,16 +622,16 @@ function aktiv() { if (!uid) return; if (abgelaufen()) return abmelden(); merke(
 async function kurseLaden() {
   try { K = R.kursePruefen(JSON.parse(lese("fp_kurse") || "null")); } catch (e) { /* noch nichts gespeichert */ }
   for (const u of KURSE) { try { const r = await fetch(u, { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(9000) }); if (!r.ok) continue; const k = R.kursePruefen(await r.json()); if (!Object.keys(k.inst).length) continue; if (k.stand >= K.stand) { K = k; merke("fp_kurse", JSON.stringify(k)); } break; } catch (e) { /* nächste Quelle */ } }
-  kurseGeladen = true; vorbereiten(); malen(); schnappschuss(); steuerAuffrischen();
+  kurseGeladen = true; vorbereiten(); malen(); steuerAuffrischen();
 }
-let wartend = null;
+let wartend = null, altDaten = false;
 function datenDa(o, meta) {
   /* Eigene Änderungen nicht nochmals einlesen, und nie mitten in einer Eingabe. */
   if (offenHaupt || offeneTx.size || (S && (meta.offen || !meta.anders))) return;
   if (S && document.querySelector("dialog")) { wartend = [o, meta]; return; }
   /* Leer nur glauben, wenn der Server es bestätigt. Sonst könnte ein Start ohne Internet echte Daten überschreiben. */
   if (!o.neu && !S) { if (meta.cache) { $("laden").firstElementChild.textContent = "Warte auf Internetverbindung"; return; } zeigen("start"); return; }
-  if (o.neu) S = R.pruefen(o.neu);
+  if (o.neu) S = R.pruefen(o.neu); altDaten = !!o.main;
   T = {}; Object.keys(o).forEach((k) => { if (/^tx-\d{4}-\d{2}$/.test(k)) T[k.slice(3)] = R.txPruefen(o[k].tx); });
   vorbereiten();
   if ($("app").hidden) { zeigen("app"); malen(); kurseLaden().then(geteiltes); } else malen();
@@ -582,6 +647,7 @@ else {
   $("leer").addEventListener("click", () => { S = R.pruefen(STANDARD); vorbereiten(); zeigen("app"); sichern(); kurseLaden(); });
   $("profil").append(...profilKnopf().flat()); $("profil").addEventListener("change", () => { const w = setInterval(() => { if (S) { clearInterval(w); zeigen("app"); malen(); kurseLaden(); } }, 100); setTimeout(() => clearInterval(w), 8000); });
   $("raus").addEventListener("click", abmelden);
+  geteiltesAufraeumen();
   FB.beiAnmeldung((u) => {
     if (!u) { uid = null; zeigen("login"); return; }
     if (abgelaufen()) { uid = u.uid; abmelden(); return; }

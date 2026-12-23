@@ -107,6 +107,24 @@ export function entwicklung(posn, K, ab, start) {
   return L;
 }
 export function heute(posn, K) { return posn.reduce((s, p) => { const x = p.k ? K.inst[p.k] : null; if (!x || x.c.length < 2) return s; return s + posWert(p, K) * (1 - x.c[x.c.length - 2] / x.c[x.c.length - 1]); }, 0); }
+/* Kontostände merken sich ihre früheren Werte. So lässt sich das Vermögen für jeden Tag berechnen. */
+export function standMerken(S) {
+  let neu = false; const h = tag();
+  S.konten.forEach((a) => { if (ARTEN[a.art].anlage) return; a.h = a.h || []; const l = a.h[a.h.length - 1]; if (l && Math.abs(l.b - a.b) < .005) return; const d = !l ? a.d || h : h; a.h = a.h.filter((x) => x.d !== d).concat({ d, b: rund(a.b) }).sort((x, y) => x.d.localeCompare(y.d)).slice(-800); neu = true; });
+  return neu;
+}
+/* Kontostand für einen früheren Tag nachtragen. */
+export function standNachtragen(a, d, b) { a.h = (a.h || []).filter((x) => x.d !== d).concat({ d, b: rund(b) }).sort((x, y) => x.d.localeCompare(y.d)).slice(-800); const l = a.h[a.h.length - 1]; if (l.d === d) { a.b = l.b; a.d = d; } }
+export function kontoAm(a, K, d, start) {
+  if (ARTEN[a.art].anlage) return (a.pos || []).reduce((s, p) => s + (p.k && K.inst[p.k] && !istRest(p) ? anteileAm(p, K, d, start) * kursAm(K, p.k, d) : d >= (p.seit || start) ? posWert(p, K) : 0), 0);
+  const h = a.h || []; if (!h.length) return zahl(a.b); let w = h[0].b; for (const x of h) { if (x.d > d) break; w = x.b; } return w;
+}
+/* Wert an jedem Kalendertag. je = Wert pro Konto in der Reihenfolge der Auswahl. */
+export function tageswerte(konten, K, ab, start) {
+  const L = [], heut = tag(), d = new Date(((ab > start ? ab : start)) + "T12:00:00Z"); if (!konten.length) return L;
+  for (let i = 0; i < 4000; i++, d.setUTCDate(d.getUTCDate() + 1)) { const t = d.toISOString().slice(0, 10); if (t > heut) break; const je = konten.map((a) => (t === heut ? kontoWert(a, K) : kontoAm(a, K, t, start))); L.push({ t, je, w: je.reduce((s, x) => s + x, 0) }); }
+  return L;
+}
 /* Worin und wo das investierte Geld steckt. */
 export function verteilung(S, K, wie) {
   const o = {}, dazu = (k, w) => { if (w > .005) o[k] = (o[k] || 0) + w; };
@@ -176,7 +194,7 @@ export function farbenVergeben(S) {
 /* Betrag, der in einem Monat gilt: letzter Schritt mit «ab» vor oder in diesem Monat. */
 export function stufe(L, m) { let b = 0, t = ""; (L || []).forEach((s) => { if (s.ab <= m && s.ab >= t) { b = zahl(s.b); t = s.ab; } }); return b; }
 export function stufeSetzen(L, m, b) { return (L || []).filter((s) => s.ab !== m).concat({ ab: m, b }).sort((x, y) => x.ab.localeCompare(y.ab)); }
-export const subsVon = (S) => { const o = {}; S.budgets.forEach((b) => b.subs.forEach((s) => { o[s.id] = b; })); return o; };
+export const subsVon = (S) => { const o = Object.create(null); S.budgets.forEach((b) => b.subs.forEach((s) => { o[s.id] = b; })); return o; };
 /* Kategorien, die Version 16 ergänzt. Dritter Wert = Name, dann bisherige Kategorie, aus der sie entstanden ist. */
 export const NEUEKAT = [
   ["wohnen", "inet", "Internet und TV", "neben"],
@@ -211,9 +229,11 @@ export function monatsbild(S, tx, m) {
 }
 
 /* ---------- Prognose ---------- */
+/* Erwartete Rendite einer Anlage: eigene Angabe, sonst der allgemeine Wert. Krypto zählt ohne Angabe mit 0. */
+export const renditeVon = (a, S) => (a.r !== null && a.r !== undefined ? a.r : a.art === "btc" ? 0 : zahl(S.annahmen.r));
 /* Monat für Monat: Rendite, Sparplan, geplante Umbuchungen und einmalige Kosten. */
 export function prognose(S, K, o) {
-  const jetzt = o.ab || monat(), n = o.jahre * 12, r = o.r / 100, inf = (o.teuerung || 0) / 100;
+  const jetzt = o.ab || monat(), n = o.jahre * 12, r = (o.r || 0) / 100, inf = (o.teuerung || 0) / 100;
   const A = S.konten.map((a) => ({ a, w: Math.max(kontoWert(a, K), 0) })), nach = {};
   A.forEach((x) => { nach[x.a.id] = x; });
   const erstes = A.find((x) => x.a.art === "depot") || A.find((x) => x.a.art === "bar");
@@ -221,7 +241,7 @@ export function prognose(S, K, o) {
   for (let i = 1; i <= n; i++) {
     const m = mPlus(jetzt, i);
     A.forEach((x) => {
-      const j = x.a.art === "depot" || x.a.art === "s3a" ? r : x.a.art === "bar" || x.a.art === "steuer" ? zahl(x.a.zins) / 100 : 0;
+      const j = ARTEN[x.a.art].anlage ? (o.r === undefined ? Math.max(-90, renditeVon(x.a, S) + (o.plus || 0)) / 100 : x.a.art === "btc" ? 0 : r) : x.a.art === "bar" || x.a.art === "steuer" ? zahl(x.a.zins) / 100 : 0;
       x.w *= Math.pow(1 + j, 1 / 12);
       const f = stufe(x.a.plan, m); x.w += f; if (ARTEN[x.a.art].zaehlt) ein += f;
     });
@@ -240,29 +260,53 @@ export function prognose(S, K, o) {
   const total = monate.map((_, i) => A.reduce((s, x, q) => s + (ARTEN[x.a.art].zaehlt ? reihen[q][i] : 0), 0));
   return { monate, konten: S.konten, reihen, total, eigen };
 }
-/* Wann ist ein Ziel erreicht, und was braucht es pro Monat? Ohne Rendite gerechnet, damit es nicht zu optimistisch ist.
-   Ziele auf demselben Konto teilen sich das Guthaben: Ziele ohne Termin (z. B. der Notgroschen) sind zuerst reserviert,
-   danach kommt das frühste Datum. So zählt kein Franken doppelt. */
+/* Ziele. Jedes Ziel verteilt sich auf ein oder mehrere Konten (p = Anteil in Prozent).
+   Ohne Rendite gerechnet, damit es nicht zu optimistisch ist. Ziele auf demselben Konto teilen sich das Guthaben:
+   Ziele ohne Termin (z. B. der Notgroschen) sind zuerst reserviert, danach kommt das frühste Datum. So zählt kein Franken doppelt. */
+const abstand = (bis) => (+bis.slice(0, 4) - +monat().slice(0, 4)) * 12 + +bis.slice(5) - +monat().slice(5);
+function zielTeile(z) { const s = z.teile.reduce((q, t) => q + t.p, 0) || 1; let rest = z.b; return z.teile.map((t, i) => { const b = i === z.teile.length - 1 ? rund(rest) : rund(z.b * t.p / s); rest -= b; return { k: t.k, b, z }; }); }
+/* Alle Teilziele eines Kontos mit Guthaben, Fehlbetrag und Sparrate. */
+function kontoZiele(S, K, a, ziele) {
+  const jetzt = monat(), voll = kontoWert(a, K), L = ziele.flatMap(zielTeile).filter((t) => t.k === a.id && t.b > 0).sort((x, y) => (x.z.bis || "").localeCompare(y.z.bis || "") || (x.z.id < y.z.id ? -1 : 1));
+  let davor = 0, frei = 0;
+  return L.map((t, i) => {
+    const bis = t.z.bis, n = bis ? abstand(bis) : 0, x = { a, z: t.z, ziel: t.b, davor, n, einmal: 0, w: Math.max(0, Math.min(t.b, voll - davor)), noetig: 0, stand: 0 };
+    if (!bis) frei += t.b;
+    else {
+      S.einmal.forEach((e) => { if (e.m > jetzt && e.m <= bis) x.einmal += (e.nach === a.id ? e.b : 0) - (e.von === a.id ? e.b : 0); });
+      const verf = voll + x.einmal, hat = Math.min(t.b, i ? Math.max(0, verf - davor) : verf);
+      if (n > 0) x.noetig = Math.max(0, Math.ceil((t.b - hat) / n - 1e-9));
+      /* So viel muss am Stichtag auf dem Konto liegen: alle Ziele bis dann, plus was vom Notgroschen da ist. */
+      x.stand = rund(davor - frei + t.b + Math.min(frei, Math.max(0, verf)));
+    }
+    davor += t.b; return x;
+  });
+}
+const bedarf = (L, m) => L.reduce((s, x) => s + (x.z.bis >= m ? x.noetig : 0), 0);
 export function zielStand(S, K, z) {
-  const i = S.konten.findIndex((a) => a.id === z.konto); if (i < 0) return null;
-  const jetzt = monat(), alle = S.ziele.concat(S.ziele.includes(z) ? [] : [z]).filter((x) => x.konto === z.konto && (x === z || x.id !== z.id)).sort((a, b) => (a.bis || "").localeCompare(b.bis || "") || (a.id < b.id ? -1 : 1)), davor = alle.slice(0, alle.indexOf(z)), summeVon = (L) => L.reduce((s, x) => s + x.b, 0);
-  const voll = kontoWert(S.konten[i], K), summe = summeVon(davor) + z.b, w = Math.max(0, Math.min(z.b, voll - summeVon(davor))), o = { w, da: w >= z.b - .005, m: null, n: 0, noetig: 0, geplant: 0, einmal: 0, vorbei: false };
-  if (!z.bis) {
-    const P = prognose(S, K, { r: 0, jahre: 15 }), R1 = P.reihen[i];
+  const alle = S.ziele.filter((x) => x === z || x.id !== z.id).concat(S.ziele.includes(z) ? [] : [z]), T1 = [];
+  z.teile.forEach((t) => { const a = S.konten.find((x) => x.id === t.k); if (!a) return; const L = kontoZiele(S, K, a, alle), x = L.find((y) => y.z === z); if (!x) return;
+    let plan = 0, brauch = 0; for (let q = 1; q <= x.n; q++) { plan += stufe(a.plan, mPlus(monat(), q)); brauch += bedarf(L, mPlus(monat(), q)); }
+    x.geplant = x.n > 0 ? plan / x.n : 0; x.bedarf = x.n > 0 ? brauch / x.n : 0; x.fehlt = Math.max(0, x.bedarf - x.geplant); x.andere = L.length > 1; T1.push(x); });
+  if (!T1.length) return null;
+  const o = { teile: T1, w: rund(T1.reduce((s, x) => s + x.w, 0)), noetig: T1.reduce((s, x) => s + x.noetig, 0), n: z.bis ? abstand(z.bis) : 0, m: null, fehlt: T1.reduce((s, x) => s + x.fehlt, 0) };
+  o.da = o.w >= z.b - .01 && !(o.noetig > 0); o.vorbei = !!z.bis && o.n <= 0 && !o.da;
+  if (!z.bis && !o.da) {
+    const P = prognose(S, K, { r: 0, jahre: 15 }); let j = 0;
     /* Erst zählen, wenn der Betrag danach nicht mehr unter das Ziel fällt (z. B. wegen des Umzugs). */
-    let j = R1.length; while (j > 0 && R1[j - 1] >= summe - .005) j--; o.m = j >= R1.length ? null : P.monate[j]; return o;
+    T1.forEach((x) => { const R1 = P.reihen[S.konten.indexOf(x.a)]; let q = R1.length; while (q > 0 && R1[q - 1] >= x.davor + x.ziel - .005) q--; j = Math.max(j, q); });
+    o.m = j < P.monate.length ? P.monate[j] : null;
   }
-  o.n = (+z.bis.slice(0, 4) - +jetzt.slice(0, 4)) * 12 + +z.bis.slice(5) - +jetzt.slice(5); o.vorbei = !o.da && o.n <= 0; if (o.n <= 0) return o;
-  S.einmal.forEach((e) => { if (e.m > jetzt && e.m <= z.bis) o.einmal += (e.nach === z.konto ? e.b : 0) - (e.von === z.konto ? e.b : 0); });
-  let plan = 0; for (let q = 1; q <= o.n; q++) plan += stufe(S.konten[i].plan, mPlus(jetzt, q));
-  const reserve = summeVon(davor.filter((x) => !x.bis)), frei = voll + o.einmal - reserve;
-  o.noetig = Math.max(0, Math.ceil((summe - reserve - (reserve ? Math.max(0, frei) : frei)) / o.n - 1e-9)); o.geplant = plan / o.n; if (o.noetig > 0) o.da = false;
   return o;
 }
-/* Dauerauftrag so setzen, dass ein Ziel aufgeht. Nach dem Zieltermin gilt wieder der bisherige Plan. */
-export function planFuerZiel(L, bis, b) {
-  const ab = mPlus(monat(), 1), nach = mPlus(bis, 1), danach = stufe(L, nach);
-  return (L || []).filter((x) => x.ab < ab || x.ab > nach).concat({ ab, b }, { ab: nach, b: danach }).sort((x, y) => x.ab.localeCompare(y.ab));
+export const zieleTotal = (S, K) => S.konten.reduce((s, a) => s + bedarf(kontoZiele(S, K, a, S.ziele), mPlus(monat(), 1)), 0);
+/* Dauerauftrag wo nötig erhöhen, damit alle Ziele auf dem Konto aufgehen. Höhere Beträge bleiben, danach gilt der bisherige Plan. */
+export function planFuerZiele(S, K, a) {
+  const L = kontoZiele(S, K, a, S.ziele).filter((x) => x.z.bis && x.noetig > 0), ab = mPlus(monat(), 1), alt = a.plan || [], M = new Set([ab]); if (!L.length) return alt;
+  alt.forEach((s) => { if (s.ab > ab) M.add(s.ab); }); L.forEach((x) => M.add(mPlus(x.z.bis, 1)));
+  const o = alt.filter((s) => s.ab < ab); let vor = stufe(o, ab);
+  [...M].sort().forEach((m) => { const b = Math.max(stufe(alt, m), bedarf(L, m)); if (b !== vor || m === ab) o.push({ ab: m, b }); vor = b; });
+  return o.slice(0, 60);
 }
 /* Angaben für die Steuerberechnung, soweit die App sie schon kennt. Die Säule 3a ist vom Vermögen ausgenommen. */
 export function steuerBasis(S, K, t) {
@@ -286,7 +330,7 @@ export function plan3a(S, jahr) {
 
 /* ---------- Gespeicherte Daten prüfen (auch bei Import aus einer Datei) ---------- */
 const txt = (x, n = 80) => String(typeof x === "string" || typeof x === "number" ? x : "").replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, n);
-const idr = (x) => (typeof x === "string" && /^[a-z0-9_-]{1,40}$/i.test(x) && !["__proto__", "constructor", "prototype"].includes(x) ? x : "");
+const idr = (x) => (typeof x === "string" && /^[a-z0-9_-]{1,40}$/i.test(x) && !(x in {}) && x !== "prototype" ? x : "");
 const mon = (x) => (typeof x === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(x) ? x : "");
 const dat = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : "");
 const num = (x, min = -1e9, max = 1e9) => Math.min(max, Math.max(min, zahl(typeof x === "string" ? parseFloat(x) : x)));
@@ -302,12 +346,14 @@ export function pruefen(R) {
       o.pos = liste(a.pos, 60).map((p) => { p = p || {};
         const q = { id: idr(p.id), n: txt(p.n, 90) || "Position", k: Object.prototype.hasOwnProperty.call(ANLAGEN, p.k) ? p.k : "", stk: p.stk === null || p.stk === undefined ? null : num(p.stk, 0), w: num(p.w, 0), d: dat(p.d) || tag(), soll: num(p.soll, 0, 100), ek: num(p.ek, 0), seit: dat(p.seit), kf: liste(p.kf, 600).map((x) => ({ d: dat(x && x.d), s: num(x && x.s) })).filter((x) => x.d) };
         q.einst = p.einst === null || p.einst === undefined ? null : num(p.einst, 0); return q; }).filter((p) => p.id);
-    } else { o.b = num(a.b); o.zins = num(a.zins, 0, 20); o.d = dat(a.d) || tag(); }
+    } else { o.b = num(a.b); o.zins = num(a.zins, 0, 20); o.d = dat(a.d) || tag(); o.h = liste(a.h, 800).map((x) => ({ d: dat(x && x.d), b: num(x && x.b) })).filter((x) => x.d).sort((x, y) => x.d.localeCompare(y.d)); }
+    o.r = ARTEN[art].anlage && a.r !== null && a.r !== undefined ? num(a.r, -50, 50) : null;
     return o; }).filter((a) => a.id);
   S.budgets = liste(R.budgets, 40).map((b) => { b = b || {}; return { id: idr(b.id), n: txt(b.n, 50) || "Budget", soll: stufen(b.soll), nb: num(b.nb, 0), reserve: b.reserve ? 1 : 0, subs: liste(b.subs, 40).map((s) => ({ id: idr(s && s.id), n: txt(s && s.n, 50) || "Kategorie", l: num(s && s.l, 0) })).filter((s) => s.id) }; }).filter((b) => b.id && b.subs.length);
   S.lohn = stufen(R.lohn); S.kat = num(R.kat, 0, 99); S.start = dat(R.start) || "2026-11-01"; S.v16 = R.v16 ? 1 : 0;
   S.einmal = liste(R.einmal, 60).map((e) => { e = e || {}; return { id: idr(e.id) || "e" + Math.random().toString(36).slice(2, 9), m: mon(e.m), n: txt(e.n, 60), b: num(e.b, 0), von: idr(e.von), nach: idr(e.nach) }; }).filter((e) => e.m && (e.von || e.nach));
-  S.ziele = liste(R.ziele, 20).map((z) => { z = z || {}; return { id: idr(z.id) || "z" + Math.random().toString(36).slice(2, 9), n: txt(z.n, 50) || "Ziel", konto: idr(z.konto), b: num(z.b, 0), bis: mon(z.bis) }; });
+  S.ziele = liste(R.ziele, 20).map((z) => { z = z || {}; return { id: idr(z.id) || "z" + Math.random().toString(36).slice(2, 9), n: txt(z.n, 50) || "Ziel", konto: idr(z.konto), b: num(z.b, 0), bis: mon(z.bis), teile: liste(z.teile, 12).map((t) => ({ k: idr(t && t.k), p: num(t && t.p, 0, 100) })).filter((t, i, L) => t.k && t.p > 0 && L.findIndex((q) => q && q.k === t.k) === i) }; });
+  S.ziele.forEach((z) => { if (!z.teile.length && z.konto) z.teile = [{ k: z.konto, p: 100 }]; else if (z.teile.length) z.konto = z.teile[0].k; });
   const st = R.steuer && typeof R.steuer === "object" ? R.steuer : {}, frei0 = (x) => (x === null || x === undefined ? null : num(x, 0, 1e8));
   S.steuer = { b: num(st.b, 0, 1e7), j: Math.round(num(st.j, 0, 2100)) || +monat().slice(0, 4), auto: st.auto ? 1 : 0, ort: Math.round(num(st.ort, 0, 9999)), konf: ["roman", "protestant", "christ"].includes(st.konf) ? st.konf : "other", ziv: st.ziv === "m" ? "m" : "s", eink: frei0(st.eink), eink2: num(st.eink2, 0, 1e8), verm: num(st.verm), fahrt: num(st.fahrt, 0, 1e6), essen: num(st.essen, 0, 1e6), abz: num(st.abz, 0, 1e8) };
   S.max3a = { max: num(R.max3a && R.max3a.max, 0), neben: num(R.max3a && R.max3a.neben, 0) };

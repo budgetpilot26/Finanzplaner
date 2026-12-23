@@ -1,12 +1,12 @@
 /* Macht die App installierbar, startet sie ohne Internet und nimmt geteilte Dateien an. */
-const V = "finanzplaner-18", DATEIEN = ["./", "index.html", "style.css", "app.js", "rechnen.js", "regeln.js", "auslesen.js", "firebase.js", "schrift.woff2", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const V = "finanzplaner-19", DATEIEN = ["./", "index.html", "style.css", "app.js", "rechnen.js", "regeln.js", "auslesen.js", "schutz.js", "firebase.js", "schrift.woff2", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(DATEIEN.map((u) => new Request(u, { cache: "reload" }))))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== V && x !== "fp-geteilt").map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
 async function geteilt(req) {
   try {
     const L = (await req.formData()).getAll("dateien").filter((f) => f && f.size && f.size < 2e7).slice(0, 10);
     await caches.delete("fp-geteilt"); const c = await caches.open("fp-geteilt");
-    await Promise.all(L.map((f, i) => c.put("geteilt-" + i, new Response(f, { headers: { "x-name": encodeURIComponent(f.name || "Auszug.csv"), "content-type": f.type || "" } }))));
+    await Promise.all(L.map((f, i) => c.put("geteilt-" + i, new Response(f, { headers: { "x-name": encodeURIComponent(f.name || "Auszug.csv"), "content-type": f.type || "", "x-zeit": String(Date.now()) } }))));
   } catch (e) { /* App zeigt dann nichts an */ }
   return Response.redirect("./?geteilt=1", 303);
 }
